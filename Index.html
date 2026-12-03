@@ -1,0 +1,2713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OMR Answer Sheet Scanner — SDN Kedungkandang 1</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- SheetJS for .xlsx export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <!-- OpenCV.js (Optional acceleration; pure-JS CV engine runs immediately without blocking) -->
+  <script async src="https://docs.opencv.org/4.9.0/opencv.js" onload="window.cvReady = true;"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    canvas {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Navigation & School Branding Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9V6a3 3 0 013-3h3M21 9V6a3 3 0 00-3-3h-3M3 15v3a3 3 0 003 3h3M21 15v3a3 3 0 01-3 3h-3M9 12l2 2 4-4" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight" data-i18n="appTitle">
+              SD Negeri Kedungkandang 1 — Kota Malang
+            </h1>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+              OMR Scanner v2.6
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-500 font-medium" data-i18n="appSubtitle">
+            ASAS Ganjil Bahasa Inggris 2026/2027 • Optical Mark Recognition &amp; Automated Grader
+          </p>
+        </div>
+      </div>
+
+      <!-- Right Controls: Grade Selector, Key Editor, Roster, Language Toggle -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- Grade Selector -->
+        <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button type="button" onclick="setGrade(1)" id="btn-grade-1" class="grade-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+            Kelas 1
+          </button>
+          <button type="button" onclick="setGrade(2)" id="btn-grade-2" class="grade-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+            Kelas 2
+          </button>
+          <button type="button" onclick="setGrade(3)" id="btn-grade-3" class="grade-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+            Kelas 3
+          </button>
+        </div>
+
+        <!-- Answer Key & Scoring Button -->
+        <button type="button" onclick="openModal('modal-key')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition shadow-sm">
+          <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+          </svg>
+          <span data-i18n="btnAnswerKey">Answer Key</span>
+        </button>
+
+        <!-- Roster / Webhook Config -->
+        <button type="button" onclick="openModal('modal-roster')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition shadow-sm">
+          <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span data-i18n="btnRoster">Roster &amp; Sync</span>
+        </button>
+
+        <!-- Language Toggle -->
+        <button type="button" onclick="toggleLanguage()" id="btn-lang" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition shadow-sm">
+          EN / ID
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Top Banner: Active Exam Blueprint Summary -->
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <span id="badge-form-code" class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-mono text-xs font-bold border border-indigo-200">
+          LJ-ASAS-ING-K1-2026
+        </span>
+        <div>
+          <h2 id="exam-title-banner" class="text-sm sm:text-base font-bold text-slate-900">
+            Grade 1 (Kelas 1) — 35 Items (100% OMR)
+          </h2>
+          <p id="exam-desc-banner" class="text-xs text-slate-500">
+            Sec I: MC Q1–25 (A–C) • Sec II: Matching Q26–30 (A–E) • Sec III: True/False Q31–35 (T/F)
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs">
+        <div class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-semibold">
+          <span data-i18n="lblSavedCount">Saved Sheets:</span>
+          <span id="stat-saved-count" class="font-extrabold text-indigo-600 ml-1">0</span>
+        </div>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-semibold">
+          <span data-i18n="lblClassAvg">Class Avg:</span>
+          <span id="stat-class-avg" class="font-extrabold text-emerald-600 ml-1">0.0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Two-Column Scanner & Verification Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT COLUMN (7 cols): Capture Source, Calibration Canvas & Rectified Overlay -->
+      <div class="lg:col-span-7 space-y-4">
+
+        <!-- Source Mode Tabs -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="switchInputMode('upload')" id="tab-upload" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                <span data-i18n="tabUpload">Upload / Batch Photos</span>
+              </button>
+              <button type="button" onclick="switchInputMode('camera')" id="tab-camera" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span data-i18n="tabCamera">Live Camera</span>
+              </button>
+            </div>
+
+            <!-- Demo Sample Sheet Generator for instant testing -->
+            <button type="button" onclick="loadSyntheticDemoSheet()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition">
+              ✨ <span data-i18n="btnDemoSheet">Test Sample Sheet</span>
+            </button>
+          </div>
+
+          <!-- Upload Dropzone Panel -->
+          <div id="panel-upload" class="p-4 space-y-3">
+            <div id="dropzone" class="border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-2xl p-6 text-center transition cursor-pointer bg-slate-50/50">
+              <input type="file" id="file-input" accept="image/*" multiple class="hidden" />
+              <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 mx-auto flex items-center justify-center mb-2">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+              </div>
+              <p class="text-sm font-bold text-slate-800" data-i18n="dropTitle">
+                Drop photographed OMR answer sheets here, or click to browse
+              </p>
+              <p class="text-xs text-slate-500 mt-1" data-i18n="dropHint">
+                Supports JPG, PNG, WebP • Select multiple files for batch queue scanning
+              </p>
+            </div>
+
+            <!-- Batch Queue Strip -->
+            <div id="batch-bar" class="hidden bg-slate-100 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 overflow-x-auto py-0.5" id="batch-thumbs"></div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span id="batch-counter" class="text-xs font-bold text-slate-700 px-2">1 / 1</span>
+                <button type="button" onclick="stepBatch(-1)" class="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold">◀</button>
+                <button type="button" onclick="stepBatch(1)" class="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold">▶</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Camera Panel -->
+          <div id="panel-camera" class="hidden p-4 space-y-3">
+            <div class="relative rounded-2xl overflow-hidden bg-slate-900 aspect-[3/4] max-h-[460px] mx-auto flex items-center justify-center">
+              <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+              <!-- 4 Corner Fiducial Alignment Overlay Guides -->
+              <div class="absolute inset-0 pointer-events-none flex items-center justify-center p-6">
+                <div class="w-full h-full max-w-[310px] max-h-[438px] border-2 border-dashed border-emerald-400/80 rounded-lg relative">
+                  <div class="w-6 h-6 border-t-4 border-l-4 border-emerald-400 absolute -top-1 -left-1"></div>
+                  <div class="w-6 h-6 border-t-4 border-r-4 border-emerald-400 absolute -top-1 -right-1"></div>
+                  <div class="w-6 h-6 border-b-4 border-l-4 border-emerald-400 absolute -bottom-1 -left-1"></div>
+                  <div class="w-6 h-6 border-b-4 border-r-4 border-emerald-400 absolute -bottom-1 -right-1"></div>
+                  <div class="absolute bottom-2 inset-x-0 text-center">
+                    <span class="px-2.5 py-1 rounded-full bg-slate-900/80 text-emerald-300 text-[11px] font-semibold">
+                      Align 4 black corner squares inside corners
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <select id="camera-select" onchange="startCamera(this.value)" class="text-xs font-semibold bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-slate-700">
+                  <option value="">Default Rear Camera</option>
+                </select>
+                <button type="button" id="btn-torch" onclick="toggleTorch()" class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                  🔦 Torch
+                </button>
+              </div>
+              <button type="button" onclick="captureCameraFrame()" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span>
+                <span data-i18n="btnCapture">Capture &amp; Scan Sheet</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vision Calibration & Rectified Scan Canvas -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900" data-i18n="cvTitle">
+                Fiducial Corner Alignment &amp; Rectified OMR Overlay
+              </h3>
+              <p class="text-xs text-slate-500" data-i18n="cvSubtitle">
+                Drag any of the 4 corner handles on the left to fine-tune alignment; right shows rectified bubble detection.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="autoDetectCornersAndProcess()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition">
+                🎯 <span data-i18n="btnAutoDetect">Re-detect Corners</span>
+              </button>
+              <button type="button" onclick="runOMRAnalysis()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition">
+                ⚡ <span data-i18n="btnRescan">Re-Scan</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Dual Canvases: Source with Draggable 4-Point Quad | Rectified 840x1188 OMR Overlay -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span data-i18n="lblRawQuad">1. Source &amp; 4-Corner Fiducial Quad</span>
+                <span id="corner-status" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Waiting for sheet</span>
+              </div>
+              <div class="bg-slate-900 rounded-xl overflow-hidden border border-slate-300 flex items-center justify-center aspect-[210/297]">
+                <canvas id="canvas-source" class="w-full h-full object-contain cursor-crosshair"></canvas>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span data-i18n="lblRectified">2. Warped A4 &amp; Bubble Analysis</span>
+                <div class="flex items-center gap-1.5 text-[10px]">
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>OK</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Err</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span>Key</span>
+                </div>
+              </div>
+              <div class="bg-slate-900 rounded-xl overflow-hidden border border-slate-300 flex items-center justify-center aspect-[210/297]">
+                <canvas id="canvas-rectified" class="w-full h-full object-contain"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Image Enhancement & Threshold Sliders -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                <span data-i18n="lblThreshold">Fill Threshold</span>
+                <span id="val-threshold" class="font-mono text-indigo-600 font-bold">42%</span>
+              </div>
+              <input type="range" id="slider-threshold" min="15" max="80" value="42" oninput="updateSliders()" class="w-full accent-indigo-600" />
+            </div>
+
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                <span data-i18n="lblContrast">Contrast Boost</span>
+                <span id="val-contrast" class="font-mono text-indigo-600 font-bold">1.25x</span>
+              </div>
+              <input type="range" id="slider-contrast" min="80" max="200" value="125" oninput="updateSliders()" class="w-full accent-indigo-600" />
+            </div>
+
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                <span data-i18n="lblBrightness">Brightness</span>
+                <span id="val-brightness" class="font-mono text-indigo-600 font-bold">+5</span>
+              </div>
+              <input type="range" id="slider-brightness" min="-50" max="50" value="5" oninput="updateSliders()" class="w-full accent-indigo-600" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN (5 cols): Student Identity, Live Score Card & Interactive Bubble Override -->
+      <div class="lg:col-span-5 space-y-4">
+
+        <!-- Student Identity & Score Card -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600" data-i18n="lblScanResult">
+                Current Scan Verification
+              </span>
+              <h3 class="text-base font-extrabold text-slate-900" data-i18n="lblStudentIdentity">
+                Student Identity &amp; Grade Score
+              </h3>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] font-semibold text-slate-500" data-i18n="lblFinalScore">Final Score (0–100)</div>
+              <div id="live-final-score" class="text-3xl font-black text-indigo-600 leading-none">0.0</div>
+            </div>
+          </div>
+
+          <!-- Student Metadata Inputs (Auto-lookup by No. Absen if Roster loaded) -->
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-4">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1" data-i18n="fieldAbsen">No. Absen</label>
+              <input type="text" id="input-absen" placeholder="e.g. 07" oninput="lookupRosterByAbsen()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="col-span-4">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1" data-i18n="fieldClass">Kelas / Rombel</label>
+              <input type="text" id="input-rombel" placeholder="e.g. 1A" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="col-span-4">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1" data-i18n="fieldRawPts">Raw Points</label>
+              <div id="live-raw-points" class="w-full px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-sm font-extrabold text-slate-800 text-center">
+                0 / 35
+              </div>
+            </div>
+            <div class="col-span-12">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1" data-i18n="fieldName">Nama Lengkap Siswa</label>
+              <input type="text" id="input-name" placeholder="Enter student full name..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+
+          <!-- Section Score Breakdown Pills -->
+          <div id="section-breakdown-bar" class="grid grid-cols-3 gap-2 text-center">
+            <!-- Populated dynamically per grade -->
+          </div>
+
+          <!-- Interactive Question-by-Question Grid (Click to toggle/override any bubble) -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-700" data-i18n="lblItemBreakdown">
+                Detected Answers (Click any item to override)
+              </span>
+              <span id="double-mark-warning" class="hidden text-[11px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                ⚠ Check amber items
+              </span>
+            </div>
+            <div id="question-pills-container" class="max-h-[340px] overflow-y-auto pr-1 space-y-2 border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+          <!-- Save to Ledger Action Buttons -->
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" onclick="saveCurrentRecord()" class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+              <span data-i18n="btnSaveRecord">Save Grade to Ledger</span>
+            </button>
+            <button type="button" onclick="resetCurrentScanForm()" class="py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs border border-slate-300 transition">
+              <span data-i18n="btnClear">Clear</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM SECTION: Saved Results Ledger & Item Analysis -->
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900" data-i18n="ledgerTitle">
+            Graded Student Results Ledger &amp; Item Analysis
+          </h3>
+          <p class="text-xs text-slate-500" data-i18n="ledgerSubtitle">
+            Persisted automatically in browser storage • Filter by grade or export to Excel (.xlsx) / CSV / Google Sheets
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="filter-ledger-grade" onchange="renderLedger()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700">
+            <option value="ALL">All Grades (Semua Kelas)</option>
+            <option value="1">Kelas 1 (Grade 1)</option>
+            <option value="2">Kelas 2 (Grade 2)</option>
+            <option value="3">Kelas 3 (Grade 3)</option>
+          </select>
+
+          <button type="button" onclick="exportToExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+            <span>📊</span>
+            <span data-i18n="btnExportXlsx">Export .XLSX</span>
+          </button>
+
+          <button type="button" onclick="exportToCSV()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+            <span>📄</span>
+            <span data-i18n="btnExportCsv">Export .CSV</span>
+          </button>
+
+          <button type="button" onclick="pushAllToWebhook()" id="btn-push-sheets" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+            <span>☁️</span>
+            <span data-i18n="btnSyncSheets">Push to Sheets</span>
+          </button>
+
+          <button type="button" onclick="requestClearLedger()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition">
+            <span data-i18n="btnClearAll">Reset Ledger</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Item Analysis Strip for Active Grade -->
+      <div class="px-4 py-3 bg-indigo-50/50 border-b border-slate-200">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-bold text-indigo-900" id="item-analysis-heading">
+            Item Analysis (% Correct) — Kelas 1
+          </span>
+          <span class="text-[11px] text-slate-500" data-i18n="itemAnalysisHint">
+            Green ≥ 70% • Amber 40–69% • Red &lt; 40%
+          </span>
+        </div>
+        <div id="item-analysis-bar" class="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Ledger Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-xs uppercase">
+              <th class="py-3 px-4 font-bold">#</th>
+              <th class="py-3 px-3 font-bold" data-i18n="thAbsen">Absen</th>
+              <th class="py-3 px-3 font-bold" data-i18n="thName">Student Name</th>
+              <th class="py-3 px-3 font-bold" data-i18n="thClass">Class</th>
+              <th class="py-3 px-3 font-bold" data-i18n="thBreakdown">Section Breakdown</th>
+              <th class="py-3 px-3 font-bold text-right" data-i18n="thRaw">Raw Pts</th>
+              <th class="py-3 px-4 font-bold text-right" data-i18n="thScore">Score (0–100)</th>
+              <th class="py-3 px-4 font-bold text-center" data-i18n="thAction">Action</th>
+            </tr>
+          </thead>
+          <tbody id="ledger-tbody" class="divide-y divide-slate-200">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Studio Footer Credit -->
+  <footer class="bg-white border-t border-slate-200 py-4 px-4 mt-8">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <span>SD Negeri Kedungkandang 1 — Kota Malang • ASAS Ganjil Bahasa Inggris 2026/2027</span>
+      <span class="font-semibold text-slate-600">Angel Kananta - Daylight Creative Studio 2026</span>
+    </div>
+  </footer>
+
+  <!-- Toast Notification Banner (No alert() used anywhere) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Custom Confirmation Dialog Modal (Replaces confirm()) -->
+  <div id="modal-confirm" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200 space-y-4">
+      <h4 id="confirm-title" class="text-base font-extrabold text-slate-900">Confirm Action</h4>
+      <p id="confirm-message" class="text-sm text-slate-600">Are you sure?</p>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('modal-confirm')" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">
+          Cancel
+        </button>
+        <button type="button" id="confirm-ok-btn" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 1: Answer Key & Scoring Weights Editor -->
+  <div id="modal-key" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h4 class="text-base font-extrabold text-slate-900" id="modal-key-title">Answer Key &amp; Point Weights — Kelas 1</h4>
+          <p class="text-xs text-slate-500">Customize official answer keys or point values per question. Changes recalculate current scan immediately.</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-key')" class="p-2 rounded-xl hover:bg-slate-200 text-slate-600 font-bold">✕</button>
+      </div>
+      <div id="modal-key-body" class="p-5 overflow-y-auto space-y-4 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <button type="button" onclick="resetGradeKeyToDefault()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-100 text-amber-800 hover:bg-amber-200">
+          Restore Official Exam Key
+        </button>
+        <button type="button" onclick="closeModal('modal-key')" class="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Student Roster & Google Sheets Webhook Configuration -->
+  <div id="modal-roster" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h4 class="text-base font-extrabold text-slate-900">Student Roster Auto-Lookup &amp; Google Sheets Sync</h4>
+          <p class="text-xs text-slate-500">Paste CSV rows (Absen, Name, Class) to auto-fill student names when scanning.</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-roster')" class="p-2 rounded-xl hover:bg-slate-200 text-slate-600 font-bold">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">
+            Student Roster CSV (Format: <code class="bg-slate-100 px-1 rounded">Absen, Nama Siswa, Kelas</code>)
+          </label>
+          <textarea id="roster-textarea" rows="7" placeholder="01, Aqilla Putri, 1A&#10;02, Freyya Anindita, 1A&#10;03, Rehan Pratama, 1A" class="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+          <div class="flex items-center justify-between mt-2">
+            <span id="roster-status" class="text-slate-500 font-medium">0 students loaded in roster</span>
+            <button type="button" onclick="saveRosterFromTextarea()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+              Save Roster
+            </button>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-200 pt-4">
+          <label class="block font-bold text-slate-700 mb-1">
+            Google Apps Script Web App URL (Optional Cloud Sync)
+          </label>
+          <input type="url" id="webhook-url-input" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <p class="text-[11px] text-slate-500 mt-1">
+            When configured, clicking "Push to Sheets" sends JSON rows via HTTP POST to your Google Sheet endpoint.
+          </p>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button type="button" onclick="saveWebhookAndClose()" class="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700">
+          Save &amp; Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * OMR ANSWER SHEET SCANNER & GRADER — SD NEGERI KEDUNGKANDANG 1 (KOTA MALANG)
+     * ASAS Ganjil Bahasa Inggris Tahun Pelajaran 2026/2027 (Kelas 1, 2, 3)
+     * ============================================================================
+     * Coordinate System Notes:
+     * The generated A4 (210mm x 297mm) OMR sheets feature 4 solid black 7x7mm
+     * fiducial squares inset 10mm from the page edges:
+     *   - Top-Left Anchor Center:     (13.5mm, 13.5mm)
+     *   - Top-Right Anchor Center:    (196.5mm, 13.5mm)
+     *   - Bottom-Left Anchor Center:  (13.5mm, 283.5mm)
+     *   - Bottom-Right Anchor Center: (196.5mm, 283.5mm)
+     *
+     * Perspective warp normalizes the region bounded by these 4 corner centers
+     * into an exact 732 x 1080 px rectified frame (4 px per mm inside the
+     * 183mm x 270mm fiducial-center bounding box), embedded inside an
+     * 840 x 1188 px (210mm x 297mm @ 4px/mm) canonical sheet canvas.
+     */
+
+    // ============================================================================
+    // 1. BILINGUAL DICTIONARY (en-US default / id-ID)
+    // ============================================================================
+    const I18N = {
+      en: {
+        appTitle: "SD Negeri Kedungkandang 1 — Kota Malang",
+        appSubtitle: "ASAS Ganjil Bahasa Inggris 2026/2027 • Optical Mark Recognition & Automated Grader",
+        btnAnswerKey: "Answer Key",
+        btnRoster: "Roster & Sync",
+        lblSavedCount: "Saved Sheets:",
+        lblClassAvg: "Class Avg:",
+        tabUpload: "Upload / Batch Photos",
+        tabCamera: "Live Camera",
+        btnDemoSheet: "Test Sample Sheet",
+        dropTitle: "Drop photographed OMR answer sheets here, or click to browse",
+        dropHint: "Supports JPG, PNG, WebP • Select multiple files for batch queue scanning",
+        btnCapture: "Capture & Scan Sheet",
+        cvTitle: "Fiducial Corner Alignment & Rectified OMR Overlay",
+        cvSubtitle: "Drag any of the 4 corner handles on the left to fine-tune alignment; right shows rectified bubble detection.",
+        btnAutoDetect: "Re-detect Corners",
+        btnRescan: "Re-Scan",
+        lblRawQuad: "1. Source & 4-Corner Fiducial Quad",
+        lblRectified: "2. Warped A4 & Bubble Analysis",
+        lblThreshold: "Fill Threshold",
+        lblContrast: "Contrast Boost",
+        lblBrightness: "Brightness",
+        lblScanResult: "Current Scan Verification",
+        lblStudentIdentity: "Student Identity & Grade Score",
+        lblFinalScore: "Final Score (0–100)",
+        fieldAbsen: "No. Absen",
+        fieldClass: "Kelas / Rombel",
+        fieldRawPts: "Raw Points",
+        fieldName: "Student Full Name (Nama Lengkap)",
+        lblItemBreakdown: "Detected Answers (Click any item to override)",
+        btnSaveRecord: "Save Grade to Ledger",
+        btnClear: "Clear",
+        ledgerTitle: "Graded Student Results Ledger & Item Analysis",
+        ledgerSubtitle: "Persisted automatically in browser storage • Filter by grade or export to Excel (.xlsx) / CSV / Google Sheets",
+        btnExportXlsx: "Export .XLSX",
+        btnExportCsv: "Export .CSV",
+        btnSyncSheets: "Push to Sheets",
+        btnClearAll: "Reset Ledger",
+        itemAnalysisHint: "Green ≥ 70% • Amber 40–69% • Red < 40%",
+        thAbsen: "Absen",
+        thName: "Student Name",
+        thClass: "Class",
+        thBreakdown: "Section Breakdown",
+        thRaw: "Raw Pts",
+        thScore: "Score (0–100)",
+        thAction: "Action"
+      },
+      id: {
+        appTitle: "SD Negeri Kedungkandang 1 — Kota Malang",
+        appSubtitle: "ASAS Ganjil Bahasa Inggris 2026/2027 • Pemindai Lembar Jawaban OMR & Penilaian Otomatis",
+        btnAnswerKey: "Kunci Jawaban",
+        btnRoster: "Daftar Siswa & Sync",
+        lblSavedCount: "Lembar Tersimpan:",
+        lblClassAvg: "Rata-rata:",
+        tabUpload: "Unggah / Batch Foto",
+        tabCamera: "Kamera Langsung",
+        btnDemoSheet: "Uji Contoh Lembar",
+        dropTitle: "Letakkan foto lembar jawaban OMR di sini, atau klik untuk memilih file",
+        dropHint: "Mendukung JPG, PNG, WebP • Pilih banyak foto sekaligus untuk pemindaian batch",
+        btnCapture: "Ambil & Pindai Lembar",
+        cvTitle: "Kalibrasi 4 Sudut Fiducial & Overlay Hasil Pindai OMR",
+        cvSubtitle: "Geser 4 titik sudut di kiri jika perlu penyesuaian; kanan menampilkan deteksi bulatan jawaban.",
+        btnAutoDetect: "Deteksi Ulang Sudut",
+        btnRescan: "Pindai Ulang",
+        lblRawQuad: "1. Foto Sumber & 4 Titik Sudut",
+        lblRectified: "2. Hasil Lurus A4 & Analisis Bulatan",
+        lblThreshold: "Ambang Hitam",
+        lblContrast: "Kontras",
+        lblBrightness: "Kecerahan",
+        lblScanResult: "Verifikasi Hasil Pindai Saat Ini",
+        lblStudentIdentity: "Identitas Siswa & Perolehan Nilai",
+        lblFinalScore: "Nilai Akhir (0–100)",
+        fieldAbsen: "No. Absen",
+        fieldClass: "Kelas / Rombel",
+        fieldRawPts: "Skor Mentah",
+        fieldName: "Nama Lengkap Siswa",
+        lblItemBreakdown: "Jawaban Terdeteksi (Klik nomor soal untuk koreksi manual)",
+        btnSaveRecord: "Simpan Nilai ke Daftar",
+        btnClear: "Bersihkan",
+        ledgerTitle: "Daftar Nilai Siswa & Analisis Butir Soal",
+        ledgerSubtitle: "Tersimpan otomatis di browser • Filter per kelas atau ekspor ke Excel (.xlsx) / CSV / Google Sheets",
+        btnExportXlsx: "Ekspor .XLSX",
+        btnExportCsv: "Ekspor .CSV",
+        btnSyncSheets: "Kirim ke Sheets",
+        btnClearAll: "Hapus Semua",
+        itemAnalysisHint: "Hijau ≥ 70% • Kuning 40–69% • Merah < 40%",
+        thAbsen: "Absen",
+        thName: "Nama Siswa",
+        thClass: "Kelas",
+        thBreakdown: "Rincian Bagian",
+        thRaw: "Skor",
+        thScore: "Nilai (0–100)",
+        thAction: "Aksi"
+      }
+    };
+
+    let currentLang = 'en';
+
+    // ============================================================================
+    // 2. OFFICIAL EXAM BLUEPRINTS & PRE-POPULATED ANSWER KEYS (GRADES 1, 2, 3)
+    // ============================================================================
+    // Coordinates (xMm, yMm) correspond to the exact A4 (210mm x 297mm) bubble
+    // positions generated in the single-page OMR sheets.
+    const DEFAULT_EXAM_CONFIGS = {
+      1: {
+        grade: 1,
+        formCode: "LJ-ASAS-ING-K1-2026",
+        title: "Grade 1 (Kelas 1) — 35 Items (100% OMR)",
+        desc: "Sec I: MC Q1–25 (A–C) • Sec II: Matching Q26–30 (A–E) • Sec III: True/False Q31–35 (T/F)",
+        sections: [
+          { id: "I", name: "I. Multiple Choice", type: "single", options: ["A", "B", "C"], pointsPerItem: 1 },
+          { id: "II", name: "II. Matching", type: "single", options: ["A", "B", "C", "D", "E"], pointsPerItem: 1 },
+          { id: "III", name: "III. True or False", type: "single", options: ["T", "F"], pointsPerItem: 1 }
+        ],
+        items: [
+          // Section I: Multiple Choice (Q1-Q25)
+          { q: 1, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 2, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 3, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 4, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 5, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 6, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 7, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 8, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 9, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 10, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 11, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 12, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 13, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 14, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 15, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 16, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 17, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 18, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 19, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 20, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 21, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 22, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 23, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 24, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 25, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          // Section II: Matching (Q26-Q30)
+          { q: 26, sec: "II", type: "single", options: ["A", "B", "C", "D", "E"], key: ["C"], pts: 1 },
+          { q: 27, sec: "II", type: "single", options: ["A", "B", "C", "D", "E"], key: ["D"], pts: 1 },
+          { q: 28, sec: "II", type: "single", options: ["A", "B", "C", "D", "E"], key: ["B"], pts: 1 },
+          { q: 29, sec: "II", type: "single", options: ["A", "B", "C", "D", "E"], key: ["E"], pts: 1 },
+          { q: 30, sec: "II", type: "single", options: ["A", "B", "C", "D", "E"], key: ["A"], pts: 1 },
+          // Section III: True or False (Q31-Q35)
+          { q: 31, sec: "III", type: "single", options: ["T", "F"], key: ["F"], pts: 1 },
+          { q: 32, sec: "III", type: "single", options: ["T", "F"], key: ["T"], pts: 1 },
+          { q: 33, sec: "III", type: "single", options: ["T", "F"], key: ["F"], pts: 1 },
+          { q: 34, sec: "III", type: "single", options: ["T", "F"], key: ["T"], pts: 1 },
+          { q: 35, sec: "III", type: "single", options: ["T", "F"], key: ["T"], pts: 1 }
+        ]
+      },
+      2: {
+        grade: 2,
+        formCode: "LJ-ASAS-ING-K2-2026",
+        title: "Grade 2 (Kelas 2) — 30 Items (MC + Teacher OMR + T/F)",
+        desc: "Sec I: MC Q1–20 (A–C) • Sec II: Short Answer Q21–25 (0/1/2 pts) • Sec III: True/False Q26–30 (T/F)",
+        sections: [
+          { id: "I", name: "I. Multiple Choice", type: "single", options: ["A", "B", "C"], pointsPerItem: 1 },
+          { id: "II", name: "II. Short Answer (Teacher OMR)", type: "score", options: ["0", "1", "2"], pointsPerItem: 2 },
+          { id: "III", name: "III. True or False", type: "single", options: ["T", "F"], pointsPerItem: 1 }
+        ],
+        items: [
+          // Section I: Multiple Choice (Q1-Q20)
+          { q: 1, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 2, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 3, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 4, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 5, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 6, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 7, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 8, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 9, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 10, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 11, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 12, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 13, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 14, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 15, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 16, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 17, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 18, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 19, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 20, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          // Section II: Short Answer Teacher OMR Bubbles (0, 1, 2 points)
+          { q: 21, sec: "II", type: "score", options: ["0", "1", "2"], ref: "fourteen", pts: 2 },
+          { q: 22, sec: "II", type: "score", options: ["0", "1", "2"], ref: "on", pts: 2 },
+          { q: 23, sec: "II", type: "score", options: ["0", "1", "2"], ref: "pencils", pts: 2 },
+          { q: 24, sec: "II", type: "score", options: ["0", "1", "2"], ref: "twelve", pts: 2 },
+          { q: 25, sec: "II", type: "score", options: ["0", "1", "2"], ref: "likes", pts: 2 },
+          // Section III: True or False (Q26-Q30)
+          { q: 26, sec: "III", type: "single", options: ["T", "F"], key: ["T"], pts: 1 },
+          { q: 27, sec: "III", type: "single", options: ["T", "F"], key: ["T"], pts: 1 },
+          { q: 28, sec: "III", type: "single", options: ["T", "F"], key: ["F"], pts: 1 },
+          { q: 29, sec: "III", type: "single", options: ["T", "F"], key: ["F"], pts: 1 },
+          { q: 30, sec: "III", type: "single", options: ["T", "F"], key: ["T"], pts: 1 }
+        ]
+      },
+      3: {
+        grade: 3,
+        formCode: "LJ-ASAS-ING-K3-2026",
+        title: "Grade 3 (Kelas 3) — 25 Items + Project OMR",
+        desc: "Sec I: MC Q1–15 (A–C) • Sec II: Complex MC Q16–20 (Pick 2 of A–D) • Sec III: Short Answer Q21–25 (0–2) • Sec IV: Project (0–10)",
+        sections: [
+          { id: "I", name: "I. Multiple Choice", type: "single", options: ["A", "B", "C"], pointsPerItem: 1 },
+          { id: "II", name: "II. Complex MC (2 Ans)", type: "complex2", options: ["A", "B", "C", "D"], pointsPerItem: 2 },
+          { id: "III", name: "III. Short Answer (Teacher OMR)", type: "score", options: ["0", "1", "2"], pointsPerItem: 2 },
+          { id: "IV", name: "IV. Project Score", type: "score", options: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], pointsPerItem: 10 }
+        ],
+        items: [
+          // Section I: Multiple Choice (Q1-Q15)
+          { q: 1, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 2, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 3, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 4, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 5, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 6, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 7, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 8, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 9, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 10, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 11, sec: "I", type: "single", options: ["A", "B", "C"], key: ["A"], pts: 1 },
+          { q: 12, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 13, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          { q: 14, sec: "I", type: "single", options: ["A", "B", "C"], key: ["C"], pts: 1 },
+          { q: 15, sec: "I", type: "single", options: ["A", "B", "C"], key: ["B"], pts: 1 },
+          // Section II: Complex MC (Pick 2 correct answers each; Q18 allows any 2 of A, B, D)
+          { q: 16, sec: "II", type: "complex2", options: ["A", "B", "C", "D"], key: ["A", "C"], pts: 2 },
+          { q: 17, sec: "II", type: "complex2", options: ["A", "B", "C", "D"], key: ["A", "B"], pts: 2 },
+          { q: 18, sec: "II", type: "complex2", options: ["A", "B", "C", "D"], key: ["A", "B", "D"], anyTwo: true, pts: 2 },
+          { q: 19, sec: "II", type: "complex2", options: ["A", "B", "C", "D"], key: ["A", "C"], pts: 2 },
+          { q: 20, sec: "II", type: "complex2", options: ["A", "B", "C", "D"], key: ["A", "C"], pts: 2 },
+          // Section III: Short Answer Teacher OMR Bubbles (0, 1, 2 points)
+          { q: 21, sec: "III", type: "score", options: ["0", "1", "2"], ref: "reading", pts: 2 },
+          { q: 22, sec: "III", type: "score", options: ["0", "1", "2"], ref: "cycling / riding a bike", pts: 2 },
+          { q: 23, sec: "III", type: "score", options: ["0", "1", "2"], ref: "living room", pts: 2 },
+          { q: 24, sec: "III", type: "score", options: ["0", "1", "2"], ref: "kitchen", pts: 2 },
+          { q: 25, sec: "III", type: "score", options: ["0", "1", "2"], ref: "uncle", pts: 2 },
+          // Section IV: Project Score OMR Bar (0-10 points)
+          { q: "Proj", sec: "IV", type: "score", options: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], ref: "House Layout Drawing", pts: 10 }
+        ]
+      }
+    };
+
+    // Deep-cloned active configs (persisted in localStorage so teacher customizations stay)
+    let examConfigs = loadExamConfigs();
+    let activeGrade = 1;
+
+    function loadExamConfigs() {
+      try {
+        const saved = localStorage.getItem("sdkk1_omr_configs_v1");
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_EXAM_CONFIGS));
+    }
+
+    function persistExamConfigs() {
+      try {
+        localStorage.setItem("sdkk1_omr_configs_v1", JSON.stringify(examConfigs));
+      } catch (e) {}
+    }
+
+    // ============================================================================
+    // 3. EXACT MILLIMETER BUBBLE COORDINATE MAPS (MATCHING GENERATED PDFs)
+    // ============================================================================
+    // Returns array of items with bubble centers in A4 millimeters:
+    // { q, options: [{ label, xMm, yMm, rMm }] }
+    function getBubbleLayoutMm(grade) {
+      const rMm = 2.35; // 4.8mm diameter bubbles
+      const layout = [];
+
+      if (grade === 1) {
+        // Section I: 3 columns (Col 0: Q1-9, Col 1: Q10-18, Col 2: Q19-25)
+        // Page content inner left = 19.0mm, inner width = 172.0mm -> col width = 57.33mm
+        const colStarts = [28.5, 85.8, 143.2];
+        const optStepX = 8.0; // 4.8mm bubble + 3.2mm gap
+        const startY = 89.2;
+        const rowStepY = 6.95;
+
+        for (let q = 1; q <= 25; q++) {
+          const col = q <= 9 ? 0 : q <= 18 ? 1 : 2;
+          const row = q <= 9 ? q - 1 : q <= 18 ? q - 10 : q - 19;
+          const baseX = colStarts[col];
+          const yMm = startY + row * rowStepY;
+          layout.push({
+            q,
+            options: ["A", "B", "C"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: baseX + idx * optStepX,
+              yMm,
+              rMm
+            }))
+          });
+        }
+
+        // Section II (Q26-30 Matching A-E) & Section III (Q31-35 True/False) side-by-side
+        const subStartY = 166.5;
+        const subStepY = 7.4;
+        for (let i = 0; i < 5; i++) {
+          const yMm = subStartY + i * subStepY;
+          // Matching 26..30
+          layout.push({
+            q: 26 + i,
+            options: ["A", "B", "C", "D", "E"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: 33.5 + idx * 7.3,
+              yMm,
+              rMm
+            }))
+          });
+          // True/False 31..35
+          layout.push({
+            q: 31 + i,
+            options: [
+              { label: "T", xMm: 121.5, yMm, rMm },
+              { label: "F", xMm: 141.5, yMm, rMm }
+            ]
+          });
+        }
+      } else if (grade === 2) {
+        // Section I: MC Q1-20 (Col 0: Q1-7, Col 1: Q8-14, Col 2: Q15-20)
+        const colStarts = [28.5, 85.8, 143.2];
+        const optStepX = 8.0;
+        const startY = 89.2;
+        const rowStepY = 7.15;
+
+        for (let q = 1; q <= 20; q++) {
+          const col = q <= 7 ? 0 : q <= 14 ? 1 : 2;
+          const row = q <= 7 ? q - 1 : q <= 14 ? q - 8 : q - 15;
+          const baseX = colStarts[col];
+          const yMm = startY + row * rowStepY;
+          layout.push({
+            q,
+            options: ["A", "B", "C"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: baseX + idx * optStepX,
+              yMm,
+              rMm
+            }))
+          });
+        }
+
+        // Section II: Short Answer Teacher OMR Score Bubbles (Q21-25, right column: 0, 1, 2)
+        const saStartY = 158.0;
+        const saStepY = 7.35;
+        for (let i = 0; i < 5; i++) {
+          const yMm = saStartY + i * saStepY;
+          layout.push({
+            q: 21 + i,
+            options: ["0", "1", "2"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: 165.5 + idx * 7.3,
+              yMm,
+              rMm
+            }))
+          });
+        }
+
+        // Section III: True or False (Q26-30)
+        const tfStartY = 207.0;
+        const tfStepY = 7.35;
+        for (let i = 0; i < 5; i++) {
+          const yMm = tfStartY + i * tfStepY;
+          layout.push({
+            q: 26 + i,
+            options: [
+              { label: "T", xMm: 34.0, yMm, rMm },
+              { label: "F", xMm: 64.0, yMm, rMm }
+            ]
+          });
+        }
+      } else if (grade === 3) {
+        // Section I: MC Q1-15 (Col 0: Q1-5, Col 1: Q6-10, Col 2: Q11-15)
+        const colStarts = [28.5, 85.8, 143.2];
+        const optStepX = 8.0;
+        const startY = 89.2;
+        const rowStepY = 7.15;
+
+        for (let q = 1; q <= 15; q++) {
+          const col = q <= 5 ? 0 : q <= 10 ? 1 : 2;
+          const row = (q - 1) % 5;
+          const baseX = colStarts[col];
+          const yMm = startY + row * rowStepY;
+          layout.push({
+            q,
+            options: ["A", "B", "C"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: baseX + idx * optStepX,
+              yMm,
+              rMm
+            }))
+          });
+        }
+
+        // Section II: Complex Multiple Choice (Q16-20, options A, B, C, D)
+        const cmcStartY = 138.0;
+        const cmcStepY = 7.25;
+        for (let i = 0; i < 5; i++) {
+          const yMm = cmcStartY + i * cmcStepY;
+          layout.push({
+            q: 16 + i,
+            options: ["A", "B", "C", "D"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: 34.0 + idx * 8.6,
+              yMm,
+              rMm
+            }))
+          });
+        }
+
+        // Section III: Short Answer Teacher OMR Score Bubbles (Q21-25, right column: 0, 1, 2)
+        const saStartY = 191.5;
+        const saStepY = 7.25;
+        for (let i = 0; i < 5; i++) {
+          const yMm = saStartY + i * saStepY;
+          layout.push({
+            q: 21 + i,
+            options: ["0", "1", "2"].map((lbl, idx) => ({
+              label: lbl,
+              xMm: 165.5 + idx * 7.3,
+              yMm,
+              rMm
+            }))
+          });
+        }
+
+        // Section IV: Project Score OMR Bar (0..10)
+        const projY = 239.5;
+        layout.push({
+          q: "Proj",
+          options: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].map((lbl, idx) => ({
+            label: lbl,
+            xMm: 66.5 + idx * 6.8,
+            yMm: projY,
+            rMm
+          }))
+        });
+      }
+
+      return layout;
+    }
+
+    // ============================================================================
+    // 4. COMPUTER VISION ENGINE: FIDUCIAL DETECTION, HOMOGRAPHY & ROI SAMPLING
+    // ============================================================================
+    // Canonical A4 canvas resolution: 4 px / mm => 840 x 1188 px
+    const PX_PER_MM = 4;
+    const RECT_W = 210 * PX_PER_MM; // 840
+    const RECT_H = 297 * PX_PER_MM; // 1188
+
+    // Fiducial center coordinates in canonical A4 pixels (13.5mm and 196.5mm / 283.5mm)
+    const DST_FIDUCIALS = [
+      { x: 13.5 * PX_PER_MM, y: 13.5 * PX_PER_MM },   // Top-Left (54, 54)
+      { x: 196.5 * PX_PER_MM, y: 13.5 * PX_PER_MM },  // Top-Right (786, 54)
+      { x: 196.5 * PX_PER_MM, y: 283.5 * PX_PER_MM }, // Bottom-Right (786, 1134)
+      { x: 13.5 * PX_PER_MM, y: 283.5 * PX_PER_MM }   // Bottom-Left (54, 1134)
+    ];
+
+    let sourceImage = null; // HTMLImageElement or HTMLCanvasElement
+    let srcCorners = [
+      { x: 54, y: 54 },
+      { x: 786, y: 54 },
+      { x: 786, y: 1134 },
+      { x: 54, y: 1134 }
+    ];
+    let draggingCornerIdx = -1;
+    let currentScanResults = []; // Array of { q, selected: [], fillRatios: {}, status, pointsEarned, maxPoints }
+
+    const sourceCanvas = document.getElementById("canvas-source");
+    const sourceCtx = sourceCanvas.getContext("2d", { willReadFrequently: true });
+    const rectCanvas = document.getElementById("canvas-rectified");
+    const rectCtx = rectCanvas.getContext("2d", { willReadFrequently: true });
+
+    rectCanvas.width = RECT_W;
+    rectCanvas.height = RECT_H;
+
+    // Solve 8x8 linear system for planar Homography matrix H (maps dst -> src)
+    function computeHomography(srcPts, dstPts) {
+      // Build 8x9 augmented matrix A * h = b where dstPts -> srcPts
+      const A = [];
+      for (let i = 0; i < 4; i++) {
+        const dx = dstPts[i].x;
+        const dy = dstPts[i].y;
+        const sx = srcPts[i].x;
+        const sy = srcPts[i].y;
+        A.push([dx, dy, 1, 0, 0, 0, -dx * sx, -dy * sx, sx]);
+        A.push([0, 0, 0, dx, dy, 1, -dx * sy, -dy * sy, sy]);
+      }
+
+      // Gaussian elimination with partial pivoting
+      const n = 8;
+      for (let col = 0; col < n; col++) {
+        let maxRow = col;
+        for (let row = col + 1; row < n; row++) {
+          if (Math.abs(A[row][col]) > Math.abs(A[maxRow][col])) {
+            maxRow = row;
+          }
+        }
+        [A[col], A[maxRow]] = [A[maxRow], A[col]];
+
+        const pivot = A[col][col] || 1e-12;
+        for (let j = col; j <= n; j++) A[col][j] /= pivot;
+
+        for (let row = 0; row < n; row++) {
+          if (row !== col) {
+            const factor = A[row][col];
+            for (let j = col; j <= n; j++) {
+              A[row][j] -= factor * A[col][j];
+            }
+          }
+        }
+      }
+
+      const h = A.map(row => row[n]);
+      return [
+        h[0], h[1], h[2],
+        h[3], h[4], h[5],
+        h[6], h[7], 1
+      ];
+    }
+
+    // Automatic 4-Corner Fiducial Square Detection
+    function autoDetectCornersAndProcess() {
+      if (!sourceImage) return;
+
+      const w = sourceCanvas.width;
+      const h = sourceCanvas.height;
+
+      // Draw clean image onto an offscreen canvas for threshold analysis
+      const off = document.createElement("canvas");
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext("2d", { willReadFrequently: true });
+      octx.drawImage(sourceImage, 0, 0, w, h);
+
+      // Try OpenCV contour detection if OpenCV.js has finished loading, else pure-JS quadrant dark-block finder
+      let detected = null;
+      if (window.cvReady && typeof cv !== "undefined" && cv.Mat) {
+        try {
+          detected = detectFiducialsWithOpenCV(off);
+        } catch (err) {
+          detected = null;
+        }
+      }
+
+      if (!detected) {
+        detected = detectFiducialsPureJS(octx, w, h);
+      }
+
+      const statusBadge = document.getElementById("corner-status");
+      if (detected) {
+        srcCorners = detected;
+        statusBadge.textContent = currentLang === 'id' ? "4 Sudut Terdeteksi" : "4 Anchors Locked";
+        statusBadge.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold";
+      } else {
+        // Fallback default inset
+        srcCorners = [
+          { x: w * 0.064, y: h * 0.045 },
+          { x: w * 0.936, y: h * 0.045 },
+          { x: w * 0.936, y: h * 0.955 },
+          { x: w * 0.064, y: h * 0.955 }
+        ];
+        statusBadge.textContent = currentLang === 'id' ? "Sesuaikan Manual" : "Manual Adjust";
+        statusBadge.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold";
+      }
+
+      drawSourceOverlay();
+      runOMRAnalysis();
+    }
+
+    // OpenCV.js square fiducial detector
+    function detectFiducialsWithOpenCV(canvasEl) {
+      const src = cv.imread(canvasEl);
+      const gray = new cv.Mat();
+      const thresh = new cv.Mat();
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY, 0);
+      cv.adaptiveThreshold(gray, thresh, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 12);
+
+      const contours = new cv.MatVector();
+      const hierarchy = new cv.Mat();
+      cv.findContours(thresh, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+
+      const w = canvasEl.width;
+      const h = canvasEl.height;
+      const minArea = (w * h) * 0.00018;
+      const maxArea = (w * h) * 0.006;
+
+      const candidates = [];
+      for (let i = 0; i < contours.size(); i++) {
+        const cnt = contours.get(i);
+        const area = cv.contourArea(cnt);
+        if (area >= minArea && area <= maxArea) {
+          const rect = cv.boundingRect(cnt);
+          const aspect = rect.width / (rect.height || 1);
+          const extent = area / (rect.width * rect.height || 1);
+          if (aspect >= 0.72 && aspect <= 1.38 && extent >= 0.65) {
+            candidates.push({
+              x: rect.x + rect.width / 2,
+              y: rect.y + rect.height / 2,
+              area
+            });
+          }
+        }
+        cnt.delete();
+      }
+
+      src.delete();
+      gray.delete();
+      thresh.delete();
+      contours.delete();
+      hierarchy.delete();
+
+      if (candidates.length < 4) return null;
+
+      // Pick best square closest to each of the 4 image corners
+      const targets = [
+        { x: 0, y: 0 },
+        { x: w, y: 0 },
+        { x: w, y: h },
+        { x: 0, y: h }
+      ];
+
+      const chosen = targets.map(t => {
+        let best = null;
+        let bestDist = Infinity;
+        for (const c of candidates) {
+          // Restrict to the respective quadrant
+          const inRightHalf = c.x > w * 0.5;
+          const inBottomHalf = c.y > h * 0.5;
+          if ((t.x > 0) !== inRightHalf || (t.y > 0) !== inBottomHalf) continue;
+          const dist = Math.hypot(c.x - t.x, c.y - t.y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = { x: c.x, y: c.y };
+          }
+        }
+        return best;
+      });
+
+      return chosen.every(Boolean) ? chosen : null;
+    }
+
+    // Pure JavaScript Connected-Component Fiducial Detector (Zero external dependency fallback)
+    function detectFiducialsPureJS(ctx, w, h) {
+      // Downscale for fast connected-component labeling
+      const scale = Math.min(1, 560 / Math.max(w, h));
+      const sw = Math.round(w * scale);
+      const sh = Math.round(h * scale);
+
+      const small = document.createElement("canvas");
+      small.width = sw;
+      small.height = sh;
+      const sctx = small.getContext("2d", { willReadFrequently: true });
+      sctx.drawImage(ctx.canvas, 0, 0, sw, sh);
+      const imgData = sctx.getImageData(0, 0, sw, sh).data;
+
+      // Compute luminance & adaptive threshold
+      const lum = new Uint8Array(sw * sh);
+      let sumLum = 0;
+      for (let i = 0; i < sw * sh; i++) {
+        const idx = i * 4;
+        const l = (imgData[idx] * 0.299 + imgData[idx + 1] * 0.587 + imgData[idx + 2] * 0.114) | 0;
+        lum[i] = l;
+        sumLum += l;
+      }
+      const meanLum = sumLum / (sw * sh);
+      const darkThresh = Math.max(55, Math.min(145, meanLum * 0.55));
+
+      const visited = new Uint8Array(sw * sh);
+      const minBox = Math.max(5, Math.round(sw * 0.018));
+      const maxBox = Math.round(sw * 0.085);
+
+      const quadrants = [
+        { x0: 0, y0: 0, x1: Math.floor(sw * 0.32), y1: Math.floor(sh * 0.25), cornerX: 0, cornerY: 0 },
+        { x0: Math.floor(sw * 0.68), y0: 0, x1: sw, y1: Math.floor(sh * 0.25), cornerX: sw, cornerY: 0 },
+        { x0: Math.floor(sw * 0.68), y0: Math.floor(sh * 0.75), x1: sw, y1: sh, cornerX: sw, cornerY: sh },
+        { x0: 0, y0: Math.floor(sh * 0.75), x1: Math.floor(sw * 0.32), y1: sh, cornerX: 0, cornerY: sh }
+      ];
+
+      const stack = new Int32Array(sw * sh);
+      const result = [];
+
+      for (const q of quadrants) {
+        let bestBlob = null;
+        let bestScore = Infinity;
+
+        for (let y = q.y0; y < q.y1; y++) {
+          for (let x = q.x0; x < q.x1; x++) {
+            const p = y * sw + x;
+            if (visited[p] || lum[p] > darkThresh) continue;
+
+            // BFS flood fill
+            let sp = 0;
+            stack[sp++] = p;
+            visited[p] = 1;
+            let count = 0, sumX = 0, sumY = 0;
+            let minX = x, maxX = x, minY = y, maxY = y;
+
+            while (sp > 0) {
+              const cur = stack[--sp];
+              const cx = cur % sw;
+              const cy = (cur / sw) | 0;
+              count++;
+              sumX += cx;
+              sumY += cy;
+              if (cx < minX) minX = cx;
+              if (cx > maxX) maxX = cx;
+              if (cy < minY) minY = cy;
+              if (cy > maxY) maxY = cy;
+
+              const neighbors = [cur - 1, cur + 1, cur - sw, cur + sw];
+              for (let n = 0; n < 4; n++) {
+                const nb = neighbors[n];
+                if (nb >= 0 && nb < sw * sh && !visited[nb]) {
+                  const nx = nb % sw;
+                  if (Math.abs(nx - cx) <= 1 && lum[nb] <= darkThresh) {
+                    visited[nb] = 1;
+                    stack[sp++] = nb;
+                  }
+                }
+              }
+            }
+
+            const bw = maxX - minX + 1;
+            const bh = maxY - minY + 1;
+            const aspect = bw / (bh || 1);
+            const fill = count / (bw * bh || 1);
+
+            if (bw >= minBox && bw <= maxBox && bh >= minBox && bh <= maxBox &&
+                aspect >= 0.7 && aspect <= 1.4 && fill >= 0.62) {
+              const centX = sumX / count;
+              const centY = sumY / count;
+              const distCorner = Math.hypot(centX - q.cornerX, centY - q.cornerY);
+              if (distCorner < bestScore) {
+                bestScore = distCorner;
+                bestBlob = { x: centX / scale, y: centY / scale };
+              }
+            }
+          }
+        }
+        result.push(bestBlob);
+      }
+
+      return result.every(Boolean) ? result : null;
+    }
+
+    // Draw source image + draggable 4-point perspective quad
+    function drawSourceOverlay() {
+      if (!sourceImage) return;
+      const w = sourceCanvas.width;
+      const h = sourceCanvas.height;
+      sourceCtx.clearRect(0, 0, w, h);
+      sourceCtx.drawImage(sourceImage, 0, 0, w, h);
+
+      // Draw translucent quad polygon
+      sourceCtx.save();
+      sourceCtx.beginPath();
+      sourceCtx.moveTo(srcCorners[0].x, srcCorners[0].y);
+      for (let i = 1; i < 4; i++) {
+        sourceCtx.lineTo(srcCorners[i].x, srcCorners[i].y);
+      }
+      sourceCtx.closePath();
+      sourceCtx.fillStyle = "rgba(79, 70, 229, 0.12)";
+      sourceCtx.fill();
+      sourceCtx.lineWidth = Math.max(2.5, w / 260);
+      sourceCtx.strokeStyle = "#10b981";
+      sourceCtx.stroke();
+
+      // Draw corner handles
+      const labels = ["TL", "TR", "BR", "BL"];
+      const handleRadius = Math.max(12, w / 55);
+      srcCorners.forEach((pt, i) => {
+        sourceCtx.beginPath();
+        sourceCtx.arc(pt.x, pt.y, handleRadius, 0, Math.PI * 2);
+        sourceCtx.fillStyle = draggingCornerIdx === i ? "#f59e0b" : "#4f46e5";
+        sourceCtx.fill();
+        sourceCtx.lineWidth = 2.5;
+        sourceCtx.strokeStyle = "#ffffff";
+        sourceCtx.stroke();
+
+        sourceCtx.fillStyle = "#ffffff";
+        sourceCtx.font = `bold ${Math.max(10, Math.round(handleRadius * 0.85))}px Inter, sans-serif`;
+        sourceCtx.textAlign = "center";
+        sourceCtx.textBaseline = "middle";
+        sourceCtx.fillText(labels[i], pt.x, pt.y);
+      });
+      sourceCtx.restore();
+    }
+
+    // Perspective warp + Contrast/Brightness adjustment + Bubble darkness ROI analysis
+    function runOMRAnalysis() {
+      if (!sourceImage) {
+        evaluateAndRenderEmpty();
+        return;
+      }
+
+      const sw = sourceCanvas.width;
+      const sh = sourceCanvas.height;
+
+      // Read raw source pixels
+      const tmp = document.createElement("canvas");
+      tmp.width = sw;
+      tmp.height = sh;
+      const tctx = tmp.getContext("2d", { willReadFrequently: true });
+      tctx.drawImage(sourceImage, 0, 0, sw, sh);
+      const srcData = tctx.getImageData(0, 0, sw, sh).data;
+
+      // Homography mapping canonical A4 (840x1188) -> source image
+      const H = computeHomography(srcCorners, DST_FIDUCIALS);
+      const dstImg = rectCtx.createImageData(RECT_W, RECT_H);
+      const dstData = dstImg.data;
+
+      const contrast = parseInt(document.getElementById("slider-contrast").value, 10) / 100;
+      const brightness = parseInt(document.getElementById("slider-brightness").value, 10);
+
+      // Grayscale buffer for fast bubble darkness sampling
+      const grayBuf = new Uint8Array(RECT_W * RECT_H);
+
+      for (let dy = 0; dy < RECT_H; dy++) {
+        const h1y = H[1] * dy + H[2];
+        const h4y = H[4] * dy + H[5];
+        const h7y = H[7] * dy + H[8];
+
+        for (let dx = 0; dx < RECT_W; dx++) {
+          const denom = H[0] * 0 + H[6] * dx + h7y;
+          const sx = ((H[0] * dx + h1y) / denom) | 0;
+          const sy = ((H[3] * dx + h4y) / denom) | 0;
+
+          const outIdx = (dy * RECT_W + dx) * 4;
+          if (sx >= 0 && sx < sw && sy >= 0 && sy < sh) {
+            const inIdx = (sy * sw + sx) * 4;
+            let r = (srcData[inIdx] - 128) * contrast + 128 + brightness;
+            let g = (srcData[inIdx + 1] - 128) * contrast + 128 + brightness;
+            let b = (srcData[inIdx + 2] - 128) * contrast + 128 + brightness;
+            r = r < 0 ? 0 : r > 255 ? 255 : r;
+            g = g < 0 ? 0 : g > 255 ? 255 : g;
+            b = b < 0 ? 0 : b > 255 ? 255 : b;
+
+            dstData[outIdx] = r;
+            dstData[outIdx + 1] = g;
+            dstData[outIdx + 2] = b;
+            dstData[outIdx + 3] = 255;
+
+            grayBuf[dy * RECT_W + dx] = (r * 0.299 + g * 0.587 + b * 0.114) | 0;
+          } else {
+            dstData[outIdx] = 245;
+            dstData[outIdx + 1] = 245;
+            dstData[outIdx + 2] = 245;
+            dstData[outIdx + 3] = 255;
+            grayBuf[dy * RECT_W + dx] = 245;
+          }
+        }
+      }
+
+      rectCtx.putImageData(dstImg, 0, 0);
+
+      // Sample ROI fill ratios for each bubble in the active grade layout
+      const threshold = parseInt(document.getElementById("slider-threshold").value, 10) / 100;
+      const layout = getBubbleLayoutMm(activeGrade);
+      const config = examConfigs[activeGrade];
+
+      // Adaptive page luminance baseline inside the answer grid area
+      let sumGridLum = 0;
+      let countGridLum = 0;
+      for (let y = 340; y < 1060; y += 6) {
+        for (let x = 90; x < 750; x += 6) {
+          sumGridLum += grayBuf[y * RECT_W + x];
+          countGridLum++;
+        }
+      }
+      const paperWhite = sumGridLum / (countGridLum || 1);
+      const darkPixelCutoff = Math.max(70, Math.min(185, paperWhite * 0.68));
+
+      currentScanResults = config.items.map(itemCfg => {
+        const bubbleLayout = layout.find(l => l.q === itemCfg.q);
+        const fillRatios = {};
+        const selected = [];
+
+        if (bubbleLayout) {
+          for (const opt of bubbleLayout.options) {
+            const cx = Math.round(opt.xMm * PX_PER_MM);
+            const cy = Math.round(opt.yMm * PX_PER_MM);
+            // Sample interior radius (78% of bubble radius) to ignore the black circle border outline
+            const rInner = Math.max(4, Math.round(opt.rMm * PX_PER_MM * 0.78));
+            const rInnerSq = rInner * rInner;
+
+            let totalPx = 0;
+            let darkPx = 0;
+            for (let dy = -rInner; dy <= rInner; dy++) {
+              for (let dx = -rInner; dx <= rInner; dx++) {
+                if (dx * dx + dy * dy <= rInnerSq) {
+                  const px = cx + dx;
+                  const py = cy + dy;
+                  if (px >= 0 && px < RECT_W && py >= 0 && py < RECT_H) {
+                    totalPx++;
+                    if (grayBuf[py * RECT_W + px] < darkPixelCutoff) {
+                      darkPx++;
+                    }
+                  }
+                }
+              }
+            }
+
+            // Subtract ~14% baseline ink from printed letter inside empty bubble
+            const rawRatio = totalPx > 0 ? darkPx / totalPx : 0;
+            const netFill = Math.max(0, Math.min(1, (rawRatio - 0.13) / 0.87));
+            fillRatios[opt.label] = netFill;
+
+            if (netFill >= threshold) {
+              selected.push(opt.label);
+            }
+          }
+        }
+
+        return evaluateQuestionItem(itemCfg, selected, fillRatios);
+      });
+
+      drawRectifiedAnalysisOverlay();
+      renderVerificationPanel();
+    }
+
+    // Score a single question based on item type ('single', 'complex2', 'score')
+    function evaluateQuestionItem(itemCfg, selected, fillRatios) {
+      let pointsEarned = 0;
+      let status = "blank"; // 'correct', 'wrong', 'double', 'blank', 'scored'
+
+      if (itemCfg.type === "single") {
+        if (selected.length === 0) {
+          status = "blank";
+        } else if (selected.length > 1) {
+          status = "double";
+        } else {
+          if (itemCfg.key.includes(selected[0])) {
+            status = "correct";
+            pointsEarned = itemCfg.pts;
+          } else {
+            status = "wrong";
+          }
+        }
+      } else if (itemCfg.type === "complex2") {
+        if (selected.length === 0) {
+          status = "blank";
+        } else if (selected.length > 2) {
+          status = "double";
+        } else {
+          // Complex MC: 2 correct answers expected
+          const validMatches = selected.filter(ans => itemCfg.key.includes(ans)).length;
+          if (selected.length === 2 && validMatches === 2) {
+            status = "correct";
+            pointsEarned = itemCfg.pts;
+          } else if (validMatches === 1 && selected.length <= 2) {
+            // Partial credit (half points) when 1 of 2 is right and no wrong extra mark
+            status = "partial";
+            pointsEarned = itemCfg.pts * 0.5;
+          } else {
+            status = "wrong";
+          }
+        }
+      } else if (itemCfg.type === "score") {
+        // Teacher OMR Score Bubbles (0, 1, 2 or 0..10)
+        if (selected.length === 0) {
+          status = "blank";
+          pointsEarned = 0;
+        } else if (selected.length > 1) {
+          status = "double";
+          // Take highest marked score bubble if double-marked, flagged amber
+          pointsEarned = Math.max(...selected.map(v => parseFloat(v) || 0));
+        } else {
+          status = "scored";
+          pointsEarned = parseFloat(selected[0]) || 0;
+        }
+      }
+
+      return {
+        q: itemCfg.q,
+        sec: itemCfg.sec,
+        type: itemCfg.type,
+        options: itemCfg.options,
+        key: itemCfg.key || null,
+        ref: itemCfg.ref || null,
+        selected,
+        fillRatios,
+        status,
+        pointsEarned,
+        maxPoints: itemCfg.pts
+      };
+    }
+
+    // Draw color-coded detection rings on the rectified A4 canvas
+    function drawRectifiedAnalysisOverlay() {
+      const layout = getBubbleLayoutMm(activeGrade);
+
+      rectCtx.save();
+      for (const res of currentScanResults) {
+        const bubbleLayout = layout.find(l => l.q === res.q);
+        if (!bubbleLayout) continue;
+
+        for (const opt of bubbleLayout.options) {
+          const cx = opt.xMm * PX_PER_MM;
+          const cy = opt.yMm * PX_PER_MM;
+          const r = opt.rMm * PX_PER_MM + 2;
+
+          const isSelected = res.selected.includes(opt.label);
+          const isKey = res.key && res.key.includes(opt.label);
+
+          if (isSelected) {
+            rectCtx.beginPath();
+            rectCtx.arc(cx, cy, r, 0, Math.PI * 2);
+            rectCtx.lineWidth = 3;
+            if (res.status === "correct" || res.status === "scored") {
+              rectCtx.strokeStyle = "#10b981"; // Emerald green
+              rectCtx.fillStyle = "rgba(16, 185, 129, 0.25)";
+            } else if (res.status === "double" || res.status === "partial") {
+              rectCtx.strokeStyle = "#f59e0b"; // Amber
+              rectCtx.fillStyle = "rgba(245, 158, 11, 0.25)";
+            } else {
+              rectCtx.strokeStyle = "#ef4444"; // Rose red
+              rectCtx.fillStyle = "rgba(239, 68, 68, 0.25)";
+            }
+            rectCtx.fill();
+            rectCtx.stroke();
+          } else if (isKey) {
+            // Highlight expected correct answer in blue outline
+            rectCtx.beginPath();
+            rectCtx.arc(cx, cy, r, 0, Math.PI * 2);
+            rectCtx.lineWidth = 2.2;
+            rectCtx.strokeStyle = "#2563eb";
+            rectCtx.stroke();
+          }
+        }
+      }
+      rectCtx.restore();
+    }
+
+    // ============================================================================
+    // 5. DRAGGABLE CORNER HANDLES ON SOURCE CANVAS (MOUSE + TOUCH)
+    // ============================================================================
+    function getCanvasCoords(evt) {
+      const rect = sourceCanvas.getBoundingClientRect();
+      const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * sourceCanvas.width,
+        y: ((clientY - rect.top) / rect.height) * sourceCanvas.height
+      };
+    }
+
+    function onPointerDown(evt) {
+      if (!sourceImage) return;
+      const pos = getCanvasCoords(evt);
+      const hitRadius = Math.max(24, sourceCanvas.width / 25);
+      let closest = -1;
+      let bestDist = hitRadius;
+
+      srcCorners.forEach((pt, idx) => {
+        const d = Math.hypot(pt.x - pos.x, pt.y - pos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          closest = idx;
+        }
+      });
+
+      if (closest !== -1) {
+        draggingCornerIdx = closest;
+        evt.preventDefault();
+        drawSourceOverlay();
+      }
+    }
+
+    function onPointerMove(evt) {
+      if (draggingCornerIdx === -1 || !sourceImage) return;
+      evt.preventDefault();
+      const pos = getCanvasCoords(evt);
+      srcCorners[draggingCornerIdx] = {
+        x: Math.max(0, Math.min(sourceCanvas.width, pos.x)),
+        y: Math.max(0, Math.min(sourceCanvas.height, pos.y))
+      };
+      drawSourceOverlay();
+    }
+
+    function onPointerUp() {
+      if (draggingCornerIdx !== -1) {
+        draggingCornerIdx = -1;
+        drawSourceOverlay();
+        runOMRAnalysis();
+      }
+    }
+
+    sourceCanvas.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("mousemove", onPointerMove);
+    window.addEventListener("mouseup", onPointerUp);
+
+    sourceCanvas.addEventListener("touchstart", onPointerDown, { passive: false });
+    window.addEventListener("touchmove", onPointerMove, { passive: false });
+    window.addEventListener("touchend", onPointerUp);
+
+    // ============================================================================
+    // 6. SYNTHETIC SAMPLE SHEET GENERATOR (FOR INSTANT ONE-CLICK DEMO & TESTING)
+    // ============================================================================
+    function loadSyntheticDemoSheet() {
+      const demoCanvas = document.createElement("canvas");
+      demoCanvas.width = RECT_W;
+      demoCanvas.height = RECT_H;
+      const ctx = demoCanvas.getContext("2d");
+
+      // Crisp white A4 sheet background
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, RECT_W, RECT_H);
+
+      // Draw 4 solid black 7x7mm fiducial corner squares at 10mm inset
+      ctx.fillStyle = "#000000";
+      const fidSize = 7 * PX_PER_MM;
+      const fidOffset = 10 * PX_PER_MM;
+      ctx.fillRect(fidOffset, fidOffset, fidSize, fidSize);
+      ctx.fillRect(RECT_W - fidOffset - fidSize, fidOffset, fidSize, fidSize);
+      ctx.fillRect(fidOffset, RECT_H - fidOffset - fidSize, fidSize, fidSize);
+      ctx.fillRect(RECT_W - fidOffset - fidSize, RECT_H - fidOffset - fidSize, fidSize, fidSize);
+
+      // Outer alignment frame
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(13.5 * PX_PER_MM, 13.5 * PX_PER_MM, 183 * PX_PER_MM, 270 * PX_PER_MM);
+
+      // Header text
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 22px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("LEMBAR JAWABAN ASAS — SD NEGERI KEDUNGKANDANG 1", RECT_W / 2, 26 * PX_PER_MM);
+      ctx.font = "600 15px Inter, sans-serif";
+      ctx.fillText(`SAMPLE FILLED SHEET • KELAS ${activeGrade} (${examConfigs[activeGrade].formCode})`, RECT_W / 2, 33 * PX_PER_MM);
+
+      // Draw bubbles and fill ~85% correct answers + realistic student marks
+      const layout = getBubbleLayoutMm(activeGrade);
+      const config = examConfigs[activeGrade];
+
+      layout.forEach((itemLayout, idx) => {
+        const cfg = config.items[idx];
+        // Question number label
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 14px Inter, sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${itemLayout.q}.`, (itemLayout.options[0].xMm - 4.5) * PX_PER_MM, itemLayout.options[0].yMm * PX_PER_MM);
+
+        // Determine simulated student choices
+        let simChoices = [];
+        if (cfg.type === "single") {
+          simChoices = idx % 6 === 4
+            ? [cfg.options[(cfg.options.indexOf(cfg.key[0]) + 1) % cfg.options.length]]
+            : [cfg.key[0]];
+        } else if (cfg.type === "complex2") {
+          simChoices = cfg.key.slice(0, 2);
+        } else if (cfg.type === "score") {
+          simChoices = cfg.q === "Proj" ? ["9"] : [idx % 2 === 0 ? "2" : "1"];
+        }
+
+        itemLayout.options.forEach(opt => {
+          const cx = opt.xMm * PX_PER_MM;
+          const cy = opt.yMm * PX_PER_MM;
+          const r = opt.rMm * PX_PER_MM;
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          if (simChoices.includes(opt.label)) {
+            ctx.fillStyle = "#111827";
+            ctx.fill();
+          } else {
+            ctx.fillStyle = "#ffffff";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#000000";
+            ctx.stroke();
+
+            ctx.fillStyle = "#000000";
+            ctx.font = "bold 12px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(opt.label, cx, cy);
+          }
+        });
+      });
+
+      // Populate sample student metadata if blank
+      if (!document.getElementById("input-absen").value) {
+        document.getElementById("input-absen").value = "05";
+      }
+      if (!document.getElementById("input-rombel").value) {
+        document.getElementById("input-rombel").value = `${activeGrade}A`;
+      }
+      if (!document.getElementById("input-name").value) {
+        const sampleNames = { 1: "Freyya Anindita", 2: "Yastha Pratama", 3: "Saffana Kirana" };
+        document.getElementById("input-name").value = sampleNames[activeGrade];
+      }
+
+      loadImageIntoSourceCanvas(demoCanvas);
+      showToast(currentLang === 'id' ? "Contoh lembar jawaban Kelas " + activeGrade + " dimuat!" : `Loaded sample Grade ${activeGrade} OMR sheet!`);
+    }
+
+    // ============================================================================
+    // 7. FILE UPLOAD, BATCH QUEUE & LIVE WEBCAM CAPTURE
+    // ============================================================================
+    let batchFiles = [];
+    let batchIndex = 0;
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file-input");
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", e => {
+      e.preventDefault();
+      dropzone.classList.add("border-indigo-500", "bg-indigo-50/50");
+    });
+    dropzone.addEventListener("dragleave", () => {
+      dropzone.classList.remove("border-indigo-500", "bg-indigo-50/50");
+    });
+    dropzone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropzone.classList.remove("border-indigo-500", "bg-indigo-50/50");
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleUploadedFiles(Array.from(e.dataTransfer.files));
+      }
+    });
+    fileInput.addEventListener("change", e => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleUploadedFiles(Array.from(e.target.files));
+      }
+    });
+
+    function handleUploadedFiles(files) {
+      const imageFiles = files.filter(f => f.type.startsWith("image/"));
+      if (imageFiles.length === 0) {
+        showToast("Please select valid image files (JPG, PNG, WebP).", "error");
+        return;
+      }
+
+      batchFiles = imageFiles;
+      batchIndex = 0;
+      renderBatchBar();
+      loadBatchItem(0);
+    }
+
+    function renderBatchBar() {
+      const bar = document.getElementById("batch-bar");
+      const thumbs = document.getElementById("batch-thumbs");
+      const counter = document.getElementById("batch-counter");
+
+      if (batchFiles.length <= 1) {
+        bar.classList.add("hidden");
+        return;
+      }
+
+      bar.classList.remove("hidden");
+      counter.textContent = `${batchIndex + 1} / ${batchFiles.length}`;
+      thumbs.innerHTML = batchFiles.map((f, idx) => `
+        <button type="button" onclick="loadBatchItem(${idx})"
+          class="px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 border transition ${
+            idx === batchIndex
+              ? "bg-indigo-600 text-white border-indigo-600"
+              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+          }">
+          #${idx + 1} ${f.name.slice(0, 12)}
+        </button>
+      `).join("");
+    }
+
+    function stepBatch(delta) {
+      if (batchFiles.length === 0) return;
+      const next = (batchIndex + delta + batchFiles.length) % batchFiles.length;
+      loadBatchItem(next);
+    }
+
+    function loadBatchItem(idx) {
+      batchIndex = idx;
+      renderBatchBar();
+      const file = batchFiles[idx];
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => loadImageIntoSourceCanvas(img);
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function loadImageIntoSourceCanvas(imgOrCanvas) {
+      const maxDim = 1400;
+      const ratio = Math.min(1, maxDim / Math.max(imgOrCanvas.width, imgOrCanvas.height));
+      sourceCanvas.width = Math.round(imgOrCanvas.width * ratio);
+      sourceCanvas.height = Math.round(imgOrCanvas.height * ratio);
+      sourceImage = imgOrCanvas;
+      autoDetectCornersAndProcess();
+    }
+
+    // Live Camera Controls
+    let mediaStream = null;
+    let torchEnabled = false;
+
+    function switchInputMode(mode) {
+      const tabUpload = document.getElementById("tab-upload");
+      const tabCamera = document.getElementById("tab-camera");
+      const panelUpload = document.getElementById("panel-upload");
+      const panelCamera = document.getElementById("panel-camera");
+
+      if (mode === "camera") {
+        tabCamera.className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-xs transition flex items-center gap-1.5";
+        tabUpload.className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200/70 transition flex items-center gap-1.5";
+        panelCamera.classList.remove("hidden");
+        panelUpload.classList.add("hidden");
+        startCamera();
+      } else {
+        tabUpload.className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-xs transition flex items-center gap-1.5";
+        tabCamera.className = "px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-200/70 transition flex items-center gap-1.5";
+        panelUpload.classList.remove("hidden");
+        panelCamera.classList.add("hidden");
+        stopCamera();
+      }
+    }
+
+    async function startCamera(deviceId = "") {
+      stopCamera();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast("Camera API unavailable in this browser context.", "error");
+        return;
+      }
+
+      try {
+        const constraints = {
+          audio: false,
+          video: deviceId
+            ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            : { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        };
+
+        mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        const video = document.getElementById("camera-video");
+        video.srcObject = mediaStream;
+
+        // Populate camera dropdown list
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === "videoinput");
+        const select = document.getElementById("camera-select");
+        select.innerHTML = videoDevices.map((d, idx) => `
+          <option value="${d.deviceId}" ${d.deviceId === deviceId ? "selected" : ""}>
+            ${d.label || `Camera ${idx + 1}`}
+          </option>
+        `).join("");
+
+        // Check torch capability
+        const track = mediaStream.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        const torchBtn = document.getElementById("btn-torch");
+        if (caps.torch) {
+          torchBtn.classList.remove("hidden");
+        } else {
+          torchBtn.classList.add("hidden");
+        }
+      } catch (err) {
+        showToast("Could not access camera: " + err.message, "error");
+      }
+    }
+
+    function stopCamera() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      torchEnabled = false;
+    }
+
+    async function toggleTorch() {
+      if (!mediaStream) return;
+      const track = mediaStream.getVideoTracks()[0];
+      if (!track) return;
+      try {
+        torchEnabled = !torchEnabled;
+        await track.applyConstraints({ advanced: [{ torch: torchEnabled }] });
+      } catch (e) {
+        showToast("Torch not supported on this lens.", "error");
+      }
+    }
+
+    function captureCameraFrame() {
+      const video = document.getElementById("camera-video");
+      if (!video || !video.videoWidth) {
+        showToast("Camera stream not ready yet.", "error");
+        return;
+      }
+      const snap = document.createElement("canvas");
+      snap.width = video.videoWidth;
+      snap.height = video.videoHeight;
+      snap.getContext("2d").drawImage(video, 0, 0, snap.width, snap.height);
+      loadImageIntoSourceCanvas(snap);
+      showToast(currentLang === 'id' ? "Foto berhasil diambil dan dipindai!" : "Frame captured & scanned!");
+    }
+
+    // ============================================================================
+    // 8. INTERACTIVE VERIFICATION, BUBBLE OVERRIDE & SCORING CALCULATION
+    // ============================================================================
+    function evaluateAndRenderEmpty() {
+      const config = examConfigs[activeGrade];
+      currentScanResults = config.items.map(itemCfg => evaluateQuestionItem(itemCfg, [], {}));
+      rectCtx.fillStyle = "#f8fafc";
+      rectCtx.fillRect(0, 0, RECT_W, RECT_H);
+      rectCtx.fillStyle = "#94a3b8";
+      rectCtx.font = "bold 24px Inter, sans-serif";
+      rectCtx.textAlign = "center";
+      rectCtx.fillText("Upload or Capture OMR Sheet", RECT_W / 2, RECT_H / 2);
+      renderVerificationPanel();
+    }
+
+    function renderVerificationPanel() {
+      const config = examConfigs[activeGrade];
+      let totalEarned = 0;
+      let totalMax = 0;
+      let hasWarning = false;
+
+      const sectionStats = {};
+      config.sections.forEach(s => {
+        sectionStats[s.id] = { name: s.name, earned: 0, max: 0 };
+      });
+
+      currentScanResults.forEach(res => {
+        totalEarned += res.pointsEarned;
+        totalMax += res.maxPoints;
+        if (sectionStats[res.sec]) {
+          sectionStats[res.sec].earned += res.pointsEarned;
+          sectionStats[res.sec].max += res.maxPoints;
+        }
+        if (res.status === "double" || res.status === "partial") {
+          hasWarning = true;
+        }
+      });
+
+      const finalScore100 = totalMax > 0 ? ((totalEarned / totalMax) * 100) : 0;
+      document.getElementById("live-final-score").textContent = finalScore100.toFixed(1);
+      document.getElementById("live-raw-points").textContent = `${totalEarned} / ${totalMax}`;
+
+      const warnEl = document.getElementById("double-mark-warning");
+      if (hasWarning) warnEl.classList.remove("hidden");
+      else warnEl.classList.add("hidden");
+
+      // Render section breakdown summary cards
+      const secBar = document.getElementById("section-breakdown-bar");
+      const secList = Object.values(sectionStats);
+      secBar.className = `grid grid-cols-${Math.min(4, secList.length)} gap-2 text-center`;
+      secBar.innerHTML = secList.map(s => `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2">
+          <div class="text-[10px] font-bold text-slate-500 truncate">${s.name}</div>
+          <div class="text-xs sm:text-sm font-extrabold text-slate-900 mt-0.5">${s.earned} / ${s.max}</div>
+        </div>
+      `).join("");
+
+      // Render interactive question pills
+      const container = document.getElementById("question-pills-container");
+      container.innerHTML = currentScanResults.map((res, idx) => {
+        let rowBg = "bg-white border-slate-200";
+        let badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">—</span>`;
+
+        if (res.status === "correct" || res.status === "scored") {
+          rowBg = "bg-emerald-50/60 border-emerald-200";
+          badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">+${res.pointsEarned}</span>`;
+        } else if (res.status === "wrong") {
+          rowBg = "bg-rose-50/60 border-rose-200";
+          badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">Key: ${res.key.join(",")}</span>`;
+        } else if (res.status === "double" || res.status === "partial") {
+          rowBg = "bg-amber-50/80 border-amber-300";
+          badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">${res.status === "partial" ? `+${res.pointsEarned}` : "Multi"}</span>`;
+        } else if (res.key) {
+          badgeHtml = `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Key: ${res.key.join(",")}</span>`;
+        } else if (res.ref) {
+          badgeHtml = `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 truncate max-w-[95px]" title="${res.ref}">${res.ref}</span>`;
+        }
+
+        const optButtons = res.options.map(opt => {
+          const isSel = res.selected.includes(opt);
+          const isKey = res.key && res.key.includes(opt);
+          let btnClass = "bg-white text-slate-700 border-slate-300 hover:bg-slate-100";
+          if (isSel && (res.status === "correct" || res.status === "scored")) {
+            btnClass = "bg-emerald-600 text-white border-emerald-600";
+          } else if (isSel && (res.status === "double" || res.status === "partial")) {
+            btnClass = "bg-amber-500 text-white border-amber-500";
+          } else if (isSel) {
+            btnClass = "bg-rose-600 text-white border-rose-600";
+          } else if (isKey) {
+            btnClass = "bg-blue-50 text-blue-700 border-blue-400";
+          }
+
+          return `
+            <button type="button" onclick="toggleManualBubble(${idx}, '${opt}')"
+              class="min-w-[24px] h-6 px-1 rounded-full text-[11px] font-bold border transition ${btnClass}">
+              ${opt}
+            </button>
+          `;
+        }).join("");
+
+        return `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${rowBg}">
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs font-extrabold text-slate-800 w-8">${res.q}.</span>
+              <div class="flex items-center gap-1 flex-wrap">${optButtons}</div>
+            </div>
+            <div class="shrink-0">${badgeHtml}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Teacher manual click override for any bubble
+    function toggleManualBubble(itemIdx, optLabel) {
+      const itemCfg = examConfigs[activeGrade].items[itemIdx];
+      const current = currentScanResults[itemIdx];
+      let nextSelected = [...current.selected];
+
+      if (itemCfg.type === "single" || itemCfg.type === "score") {
+        // Single-choice or Teacher Score: toggle off if clicked again, else select exclusively
+        if (nextSelected.length === 1 && nextSelected[0] === optLabel) {
+          nextSelected = [];
+        } else {
+          nextSelected = [optLabel];
+        }
+      } else {
+        // Complex MC: allow toggling multiple options
+        if (nextSelected.includes(optLabel)) {
+          nextSelected = nextSelected.filter(x => x !== optLabel);
+        } else {
+          nextSelected.push(optLabel);
+        }
+      }
+
+      currentScanResults[itemIdx] = evaluateQuestionItem(itemCfg, nextSelected, current.fillRatios);
+      renderVerificationPanel();
+
+      // Re-draw rectified overlay if source image exists
+      if (sourceImage) {
+        runOMRAnalysisWithPreservedOverrides();
+      }
+    }
+
+    function runOMRAnalysisWithPreservedOverrides() {
+      // Redraw clean warped image first, then overlay currentScanResults
+      if (!sourceImage) return;
+      const sw = sourceCanvas.width;
+      const sh = sourceCanvas.height;
+      const tmp = document.createElement("canvas");
+      tmp.width = sw;
+      tmp.height = sh;
+      const tctx = tmp.getContext("2d", { willReadFrequently: true });
+      tctx.drawImage(sourceImage, 0, 0, sw, sh);
+      const srcData = tctx.getImageData(0, 0, sw, sh).data;
+
+      const H = computeHomography(srcCorners, DST_FIDUCIALS);
+      const dstImg = rectCtx.createImageData(RECT_W, RECT_H);
+      const dstData = dstImg.data;
+      const contrast = parseInt(document.getElementById("slider-contrast").value, 10) / 100;
+      const brightness = parseInt(document.getElementById("slider-brightness").value, 10);
+
+      for (let dy = 0; dy < RECT_H; dy++) {
+        const h1y = H[1] * dy + H[2];
+        const h4y = H[4] * dy + H[5];
+        const h7y = H[7] * dy + H[8];
+        for (let dx = 0; dx < RECT_W; dx++) {
+          const denom = H[6] * dx + h7y;
+          const sx = ((H[0] * dx + h1y) / denom) | 0;
+          const sy = ((H[3] * dx + h4y) / denom) | 0;
+          const outIdx = (dy * RECT_W + dx) * 4;
+          if (sx >= 0 && sx < sw && sy >= 0 && sy < sh) {
+            const inIdx = (sy * sw + sx) * 4;
+            dstData[outIdx] = Math.max(0, Math.min(255, (srcData[inIdx] - 128) * contrast + 128 + brightness));
+            dstData[outIdx + 1] = Math.max(0, Math.min(255, (srcData[inIdx + 1] - 128) * contrast + 128 + brightness));
+            dstData[outIdx + 2] = Math.max(0, Math.min(255, (srcData[inIdx + 2] - 128) * contrast + 128 + brightness));
+            dstData[outIdx + 3] = 255;
+          } else {
+            dstData[outIdx] = 245; dstData[outIdx + 1] = 245; dstData[outIdx + 2] = 245; dstData[outIdx + 3] = 255;
+          }
+        }
+      }
+      rectCtx.putImageData(dstImg, 0, 0);
+      drawRectifiedAnalysisOverlay();
+    }
+
+    function updateSliders() {
+      document.getElementById("val-threshold").textContent = document.getElementById("slider-threshold").value + "%";
+      document.getElementById("val-contrast").textContent = (parseInt(document.getElementById("slider-contrast").value, 10) / 100).toFixed(2) + "x";
+      const b = parseInt(document.getElementById("slider-brightness").value, 10);
+      document.getElementById("val-brightness").textContent = (b >= 0 ? "+" : "") + b;
+      if (sourceImage) runOMRAnalysis();
+    }
+
+    // ============================================================================
+    // 9. GRADE SWITCHING & ANSWER KEY EDITOR MODAL
+    // ============================================================================
+    function setGrade(grade) {
+      activeGrade = grade;
+      [1, 2, 3].forEach(g => {
+        const btn = document.getElementById(`btn-grade-${g}`);
+        if (g === grade) {
+          btn.className = "grade-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-xs transition";
+        } else {
+          btn.className = "grade-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition";
+        }
+      });
+
+      const cfg = examConfigs[grade];
+      document.getElementById("badge-form-code").textContent = cfg.formCode;
+      document.getElementById("exam-title-banner").textContent = cfg.title;
+      document.getElementById("exam-desc-banner").textContent = cfg.desc;
+
+      if (sourceImage) {
+        runOMRAnalysis();
+      } else {
+        evaluateAndRenderEmpty();
+      }
+      renderLedger();
+    }
+
+    function renderKeyEditorModal() {
+      const cfg = examConfigs[activeGrade];
+      document.getElementById("modal-key-title").textContent = `Answer Key & Point Weights — Kelas ${activeGrade}`;
+      const body = document.getElementById("modal-key-body");
+
+      body.innerHTML = cfg.items.map((item, idx) => {
+        if (item.type === "score") {
+          return `
+            <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <span class="font-extrabold text-slate-900">Q${item.q}</span>
+                <span class="text-slate-500 ml-2">Teacher OMR Rubric (Max ${item.pts} pts) • Ref: <strong class="text-indigo-700">${item.ref || "-"}</strong></span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <label class="text-slate-600 font-semibold">Max Pts:</label>
+                <input type="number" min="1" max="20" value="${item.pts}" onchange="updateItemWeight(${idx}, this.value)"
+                  class="w-16 px-2 py-1 rounded-lg border border-slate-300 font-bold text-center" />
+              </div>
+            </div>
+          `;
+        }
+
+        const keyPills = item.options.map(opt => {
+          const active = item.key.includes(opt);
+          return `
+            <button type="button" onclick="toggleKeyOption(${idx}, '${opt}')"
+              class="w-7 h-7 rounded-full font-bold border transition ${
+                active ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
+              }">
+              ${opt}
+            </button>
+          `;
+        }).join("");
+
+        return `
+          <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border border-slate-200">
+            <div class="flex items-center gap-2.5">
+              <span class="font-extrabold text-slate-900 w-9">Q${item.q}.</span>
+              <div class="flex items-center gap-1">${keyPills}</div>
+              ${item.anyTwo ? `<span class="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">Any 2 of A,B,D</span>` : ""}
+            </div>
+            <div class="flex items-center gap-1.5">
+              <label class="text-slate-500">Pts:</label>
+              <input type="number" step="0.5" min="0.5" max="10" value="${item.pts}" onchange="updateItemWeight(${idx}, this.value)"
+                class="w-16 px-2 py-1 rounded-lg border border-slate-300 font-bold text-center" />
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function toggleKeyOption(itemIdx, opt) {
+      const item = examConfigs[activeGrade].items[itemIdx];
+      if (item.type === "single") {
+        item.key = [opt];
+      } else {
+        if (item.key.includes(opt)) {
+          if (item.key.length > 1) item.key = item.key.filter(x => x !== opt);
+        } else {
+          item.key.push(opt);
+        }
+      }
+      persistExamConfigs();
+      renderKeyEditorModal();
+      if (sourceImage) runOMRAnalysis();
+      else evaluateAndRenderEmpty();
+    }
+
+    function updateItemWeight(itemIdx, newPts) {
+      const val = parseFloat(newPts);
+      if (val > 0) {
+        examConfigs[activeGrade].items[itemIdx].pts = val;
+        persistExamConfigs();
+        if (sourceImage) runOMRAnalysis();
+        else evaluateAndRenderEmpty();
+      }
+    }
+
+    function resetGradeKeyToDefault() {
+      examConfigs[activeGrade] = JSON.parse(JSON.stringify(DEFAULT_EXAM_CONFIGS[activeGrade]));
+      persistExamConfigs();
+      renderKeyEditorModal();
+      if (sourceImage) runOMRAnalysis();
+      else evaluateAndRenderEmpty();
+      showToast("Restored official exam key for Kelas " + activeGrade);
+    }
+
+    // ============================================================================
+    // 10. STUDENT ROSTER AUTO-LOOKUP & RESULTS LEDGER PERSISTENCE
+    // ============================================================================
+    let studentRoster = loadRoster();
+    let gradedRecords = loadRecords();
+
+    function loadRoster() {
+      try {
+        const s = localStorage.getItem("sdkk1_omr_roster_v1");
+        if (s) return JSON.parse(s);
+      } catch (e) {}
+      return [];
+    }
+
+    function loadRecords() {
+      try {
+        const s = localStorage.getItem("sdkk1_omr_records_v1");
+        if (s) return JSON.parse(s);
+      } catch (e) {}
+      return [];
+    }
+
+    function persistRecords() {
+      try {
+        localStorage.setItem("sdkk1_omr_records_v1", JSON.stringify(gradedRecords));
+      } catch (e) {}
+    }
+
+    function saveRosterFromTextarea() {
+      const raw = document.getElementById("roster-textarea").value.trim();
+      const lines = raw.split(/\r?\n/).filter(Boolean);
+      const parsed = [];
+      for (const line of lines) {
+        const parts = line.split(/[,;\t]/).map(s => s.trim());
+        if (parts.length >= 2) {
+          parsed.push({
+            absen: parts[0].replace(/^0+/, "") || parts[0],
+            absenRaw: parts[0],
+            name: parts[1],
+            rombel: parts[2] || ""
+          });
+        }
+      }
+      studentRoster = parsed;
+      localStorage.setItem("sdkk1_omr_roster_v1", JSON.stringify(studentRoster));
+      document.getElementById("roster-status").textContent = `${studentRoster.length} students loaded in roster`;
+      showToast(`Saved ${studentRoster.length} students to roster!`);
+    }
+
+    function lookupRosterByAbsen() {
+      const inputVal = document.getElementById("input-absen").value.trim();
+      if (!inputVal || studentRoster.length === 0) return;
+      const norm = inputVal.replace(/^0+/, "") || inputVal;
+      const currentRombel = document.getElementById("input-rombel").value.trim().toLowerCase();
+
+      // Match by absen + rombel if rombel is filled, otherwise first matching absen in activeGrade
+      let match = studentRoster.find(s =>
+        s.absen === norm && currentRombel && s.rombel.toLowerCase() === currentRombel
+      );
+      if (!match) {
+        match = studentRoster.find(s =>
+          s.absen === norm && s.rombel.startsWith(String(activeGrade))
+        );
+      }
+      if (!match) {
+        match = studentRoster.find(s => s.absen === norm);
+      }
+
+      if (match) {
+        document.getElementById("input-name").value = match.name;
+        if (match.rombel) document.getElementById("input-rombel").value = match.rombel;
+      }
+    }
+
+    function saveWebhookAndClose() {
+      const url = document.getElementById("webhook-url-input").value.trim();
+      localStorage.setItem("sdkk1_omr_webhook_v1", url);
+      closeModal("modal-roster");
+      showToast("Roster & sync settings saved.");
+    }
+
+    function saveCurrentRecord() {
+      const name = document.getElementById("input-name").value.trim() || "Unnamed Student";
+      const absen = document.getElementById("input-absen").value.trim() || "-";
+      const rombel = document.getElementById("input-rombel").value.trim() || `${activeGrade}`;
+
+      const config = examConfigs[activeGrade];
+      let totalEarned = 0;
+      let totalMax = 0;
+      const sectionSummary = {};
+
+      config.sections.forEach(s => {
+        sectionSummary[s.id] = { earned: 0, max: 0 };
+      });
+
+      const itemAnswers = {};
+      const itemCorrectFlags = {};
+
+      currentScanResults.forEach(res => {
+        totalEarned += res.pointsEarned;
+        totalMax += res.maxPoints;
+        if (sectionSummary[res.sec]) {
+          sectionSummary[res.sec].earned += res.pointsEarned;
+          sectionSummary[res.sec].max += res.maxPoints;
+        }
+        itemAnswers[`Q${res.q}`] = res.selected.join("+") || "-";
+        itemCorrectFlags[res.q] = res.pointsEarned === res.maxPoints ? 1 : (res.pointsEarned > 0 ? 0.5 : 0);
+      });
+
+      const score100 = totalMax > 0 ? Number(((totalEarned / totalMax) * 100).toFixed(1)) : 0;
+      const breakdownStr = Object.entries(sectionSummary)
+        .map(([secId, st]) => `Sec ${secId}: ${st.earned}/${st.max}`)
+        .join(" | ");
+
+      const record = {
+        id: Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        timestamp: new Date().toISOString(),
+        grade: activeGrade,
+        formCode: config.formCode,
+        absen,
+        name,
+        rombel,
+        breakdownStr,
+        rawEarned: totalEarned,
+        rawMax: totalMax,
+        score100,
+        itemAnswers,
+        itemCorrectFlags
+      };
+
+      gradedRecords.unshift(record);
+      persistRecords();
+      renderLedger();
+      showToast(
+        currentLang === 'id'
+          ? `Nilai ${name} (${score100}) berhasil disimpan!`
+          : `Saved ${name} (Score: ${score100}) to ledger!`
+      );
+
+      // Advance batch queue automatically if scanning multiple sheets
+      if (batchFiles.length > 1 && batchIndex < batchFiles.length - 1) {
+        resetCurrentScanForm(false);
+        stepBatch(1);
+      }
+    }
+
+    function resetCurrentScanForm(clearCanvas = true) {
+      document.getElementById("input-absen").value = "";
+      document.getElementById("input-name").value = "";
+      if (clearCanvas) {
+        sourceImage = null;
+        sourceCtx.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+        document.getElementById("corner-status").textContent = "Waiting for sheet";
+        document.getElementById("corner-status").className = "text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600";
+        evaluateAndRenderEmpty();
+      }
+    }
+
+    function deleteRecord(id) {
+      gradedRecords = gradedRecords.filter(r => r.id !== id);
+      persistRecords();
+      renderLedger();
+      showToast("Record deleted.");
+    }
+
+    function requestClearLedger() {
+      if (gradedRecords.length === 0) return;
+      document.getElementById("confirm-title").textContent = currentLang === 'id' ? "Hapus Semua Data Nilai?" : "Clear All Graded Records?";
+      document.getElementById("confirm-message").textContent = currentLang === 'id'
+        ? "Semua hasil pemindaian yang tersimpan di browser ini akan dihapus permanen."
+        : "This will permanently remove all saved student scores from browser storage.";
+      document.getElementById("confirm-ok-btn").onclick = () => {
+        gradedRecords = [];
+        persistRecords();
+        renderLedger();
+        closeModal("modal-confirm");
+        showToast("Ledger cleared.");
+      };
+      openModal("modal-confirm");
+    }
+
+    function renderLedger() {
+      const filterGrade = document.getElementById("filter-ledger-grade").value;
+      const filtered = filterGrade === "ALL"
+        ? gradedRecords
+        : gradedRecords.filter(r => String(r.grade) === filterGrade);
+
+      // Update header stats
+      document.getElementById("stat-saved-count").textContent = gradedRecords.length;
+      const avg = filtered.length > 0
+        ? (filtered.reduce((acc, r) => acc + r.score100, 0) / filtered.length).toFixed(1)
+        : "0.0";
+      document.getElementById("stat-class-avg").textContent = avg;
+
+      // Render Item Analysis for activeGrade
+      const gradeRecords = gradedRecords.filter(r => r.grade === activeGrade);
+      const cfg = examConfigs[activeGrade];
+      document.getElementById("item-analysis-heading").textContent =
+        `Item Analysis (% Correct) — Kelas ${activeGrade} (${gradeRecords.length} sheets)`;
+
+      const analysisBar = document.getElementById("item-analysis-bar");
+      analysisBar.innerHTML = cfg.items.map(item => {
+        if (gradeRecords.length === 0) {
+          return `
+            <div class="shrink-0 w-10 text-center p-1 rounded-lg bg-white border border-slate-200">
+              <div class="text-[10px] font-bold text-slate-500">Q${item.q}</div>
+              <div class="text-[11px] font-extrabold text-slate-400">—</div>
+            </div>
+          `;
+        }
+        const sum = gradeRecords.reduce((acc, r) => acc + (r.itemCorrectFlags[item.q] || 0), 0);
+        const pct = Math.round((sum / gradeRecords.length) * 100);
+        let colorCls = "bg-emerald-100 text-emerald-800 border-emerald-300";
+        if (pct < 40) colorCls = "bg-rose-100 text-rose-800 border-rose-300";
+        else if (pct < 70) colorCls = "bg-amber-100 text-amber-800 border-amber-300";
+
+        return `
+          <div class="shrink-0 w-11 text-center p-1 rounded-lg border ${colorCls}">
+            <div class="text-[10px] font-bold">Q${item.q}</div>
+            <div class="text-[11px] font-extrabold">${pct}%</div>
+          </div>
+        `;
+      }).join("");
+
+      // Render table rows
+      const tbody = document.getElementById("ledger-tbody");
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-8 text-center text-slate-400 font-medium">
+              ${currentLang === 'id' ? "Belum ada lembar jawaban yang disimpan." : "No graded answer sheets saved yet. Scan a sheet and click 'Save Grade to Ledger'."}
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((r, idx) => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="py-2.5 px-4 font-semibold text-slate-500">${idx + 1}</td>
+          <td class="py-2.5 px-3 font-mono font-bold text-slate-800">${r.absen}</td>
+          <td class="py-2.5 px-3 font-bold text-slate-900">${escapeHtml(r.name)}</td>
+          <td class="py-2.5 px-3">
+            <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold text-xs">
+              Kelas ${r.rombel}
+            </span>
+          </td>
+          <td class="py-2.5 px-3 text-xs text-slate-600 font-medium">${escapeHtml(r.breakdownStr)}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-semibold text-slate-700">${r.rawEarned}/${r.rawMax}</td>
+          <td class="py-2.5 px-4 text-right">
+            <span class="px-2.5 py-1 rounded-lg font-extrabold text-xs ${
+              r.score100 >= 75 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+            }">
+              ${r.score100.toFixed(1)}
+            </span>
+          </td>
+          <td class="py-2.5 px-4 text-center">
+            <button type="button" onclick="deleteRecord('${r.id}')" class="text-rose-600 hover:text-rose-800 font-bold text-xs px-2 py-1 rounded hover:bg-rose-50">
+              Delete
+            </button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    // ============================================================================
+    // 11. EXPORT TO .XLSX, .CSV & GOOGLE SHEETS WEBHOOK PUSH
+    // ============================================================================
+    function buildFlatExportRows() {
+      const filterGrade = document.getElementById("filter-ledger-grade").value;
+      const list = filterGrade === "ALL"
+        ? gradedRecords
+        : gradedRecords.filter(r => String(r.grade) === filterGrade);
+
+      return list.map((r, idx) => ({
+        No: idx + 1,
+        Timestamp: r.timestamp,
+        Form_Code: r.formCode,
+        Grade: r.grade,
+        Class_Rombel: r.rombel,
+        No_Absen: r.absen,
+        Student_Name: r.name,
+        Section_Breakdown: r.breakdownStr,
+        Raw_Points: r.rawEarned,
+        Max_Points: r.rawMax,
+        Final_Score_100: r.score100,
+        ...r.itemAnswers
+      }));
+    }
+
+    function exportToExcel() {
+      const rows = buildFlatExportRows();
+      if (rows.length === 0) {
+        showToast("No records available to export.", "error");
+        return;
+      }
+      if (typeof XLSX === "undefined") {
+        showToast("SheetJS library not loaded; falling back to CSV.", "error");
+        exportToCSV();
+        return;
+      }
+
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "ASAS_Inggris_2026");
+      XLSX.writeFile(wb, `Nilai_ASAS_Bahasa_Inggris_SDKK1_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      showToast("Exported Excel (.xlsx) file!");
+    }
+
+    function exportToCSV() {
+      const rows = buildFlatExportRows();
+      if (rows.length === 0) {
+        showToast("No records available to export.", "error");
+        return;
+      }
+
+      const headers = Array.from(new Set(rows.flatMap(r => Object.keys(r))));
+      const csvLines = [
+        headers.join(","),
+        ...rows.map(row =>
+          headers.map(h => `"${String(row[h] ?? "").replace(/"/g, '""')}"`).join(",")
+        )
+      ];
+
+      const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Nilai_ASAS_Bahasa_Inggris_SDKK1_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Exported CSV file!");
+    }
+
+    async function pushAllToWebhook() {
+      const webhookUrl = localStorage.getItem("sdkk1_omr_webhook_v1") || "";
+      if (!webhookUrl) {
+        openModal("modal-roster");
+        showToast("Please enter your Google Apps Script Web App URL first.", "error");
+        return;
+      }
+
+      const rows = buildFlatExportRows();
+      if (rows.length === 0) {
+        showToast("No graded records to push.", "error");
+        return;
+      }
+
+      try {
+        await fetch(webhookUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            school: "SD Negeri Kedungkandang 1 - Kota Malang",
+            assessment: "ASAS Ganjil Bahasa Inggris 2026/2027",
+            records: rows
+          })
+        });
+        showToast(`Dispatched ${rows.length} records to Google Sheets webhook!`);
+      } catch (err) {
+        showToast("Failed to push to webhook: " + err.message, "error");
+      }
+    }
+
+    // ============================================================================
+    // 12. UI HELPERS (MODALS, TOASTS, LANGUAGE TOGGLE)
+    // ============================================================================
+    function toggleLanguage() {
+      currentLang = currentLang === "en" ? "id" : "en";
+      document.getElementById("btn-lang").textContent = currentLang === "en" ? "EN / ID" : "ID / EN";
+      const dict = I18N[currentLang];
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key]) el.textContent = dict[key];
+      });
+      renderLedger();
+    }
+
+    function openModal(id) {
+      if (id === "modal-key") renderKeyEditorModal();
+      if (id === "modal-roster") {
+        document.getElementById("roster-status").textContent = `${studentRoster.length} students loaded in roster`;
+        document.getElementById("webhook-url-input").value = localStorage.getItem("sdkk1_omr_webhook_v1") || "";
+      }
+      document.getElementById(id).classList.remove("hidden");
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add("hidden");
+    }
+
+    function showToast(msg, type = "success") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      toast.className = `px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg border transition transform translate-y-0 ${
+        type === "error"
+          ? "bg-rose-900 text-white border-rose-700"
+          : "bg-slate-900 text-white border-slate-700"
+      }`;
+      toast.textContent = msg;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // Initialize App on Load
+    window.addEventListener("DOMContentLoaded", () => {
+      switchInputMode("upload");
+      setGrade(1);
+    });
+  </script>
+</body>
+</html>
